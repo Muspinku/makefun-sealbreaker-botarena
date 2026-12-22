@@ -8,7 +8,8 @@ Every hidden bid opened, every loss replayed to the exact point.
 
 A static browser app (no network, no build step) where autonomous bot
 strategies duel over sealed-bid delivery orders, with deterministic replays,
-a round-robin leaderboard and a bot version comparison.
+a margin audit that rebuilds the final gap order by order, a round-robin
+leaderboard and a bot version comparison.
 
 ## The duel
 

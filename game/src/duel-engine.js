@@ -69,3 +69,21 @@ export function whyWonLost(log, event) {
   if (event.reason === 'seat priority on tie') return { headline: `Tie at ${win.bid} — seat priority decided`, detail: `Both bids were valid and equal. Fixed rule: Seat A wins equal bids, so ${name(event.winnerBot)} took it for +${event.profit} and spent ${event.size} capacity. In leg 2 the seats swap, so the other bot holds priority.` };
   return { headline: `${name(event.winnerBot)} had the only valid bid`, detail: `Winning bid ${win.bid} (+${event.profit}, capacity −${event.size}). Opponent: ${lose.bid ?? 'pass'} — ${lose.bidReason}. A bid must be an integer above cost ${event.cost}, at or below ceiling ${event.ceiling}, with ${event.size} capacity free.` };
 }
+
+export function marginAudit(log) {
+  // Decompose the final gap order by order: where the duel was actually decided.
+  const gap = log.totals[log.botA] - log.totals[log.botB];
+  const rows = flatEvents(log).map((e, i) => ({
+    flat: i, leg: e.leg, index: e.index,
+    swing: e.winnerBot === log.botA ? e.profit : e.winnerBot === log.botB ? -e.profit : 0,
+    reason: e.reason, margin: e.margin,
+  }));
+  const decisive = rows.filter((r) => r.swing !== 0)
+    .sort((x, y) => Math.abs(y.swing) - Math.abs(x.swing)).slice(0, 3);
+  const byReason = {};
+  rows.forEach((r) => { byReason[r.reason] = (byReason[r.reason] || 0) + r.swing; });
+  const onePoint = rows.filter((r) => r.margin === 1).length;
+  const ties = rows.filter((r) => r.reason === 'seat priority on tie').length;
+  const rebuilt = rows.reduce((sum, r) => sum + r.swing, 0);
+  return { gap, decisive, byReason, onePoint, ties, rebuilt, consistent: rebuilt === gap };
+}

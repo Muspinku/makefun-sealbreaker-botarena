@@ -1,5 +1,5 @@
 // Sim verification: determinism + duel rules over thousands of duels. Run: node sim-verify.mjs
-import { runDuel, resolveOrder, generateOrders, flatEvents, START_CAPACITY } from './game/src/duel-engine.js';
+import { runDuel, resolveOrder, generateOrders, flatEvents, marginAudit, START_CAPACITY } from './game/src/duel-engine.js';
 import { BOTS, botById, EXAMPLE_BOT_CODE } from './game/src/bot-interface-and-bots.js';
 import { roundRobinLeaderboard, compareVersions, exportDuelLogJson, importDuelLogJson } from './game/src/leaderboard-version-log.js';
 
@@ -65,6 +65,12 @@ const cmp = compareVersions('taktik', ['undercut', 'vaultmargin', 'dicelock'], A
 ok(cmp.changedOrders.length > 0 && cmp.delta === cmp.totalV2 - cmp.totalV1, 'version comparison has changed orders');
 const rt = importDuelLogJson(exportDuelLogJson(runDuel(botById('taktik'), botById('dicelock'), 'roundtrip')));
 ok(rt.hash === runDuel(botById('taktik'), botById('dicelock'), 'roundtrip').hash, 'export/import hash round-trip');
+
+// Margin audit: order-by-order swings must rebuild the final gap in every pairing
+for (const a of BOTS) for (const b of BOTS) if (a.id !== b.id) {
+  const m = marginAudit(runDuel(a, b, 'margin-' + a.id + '-' + b.id));
+  ok(m.consistent && m.decisive.length === 3, `margin audit consistent ${a.id} vs ${b.id}`);
+}
 
 console.log(JSON.stringify({ duels, checks, failures, ties, invalidAtCost, nobody, draws, margin1,
   leaderboard: lb.table.map((r) => `${r.name} ${r.w}/${r.d}/${r.l} pts${r.pts} avg${r.avgScore.toFixed(1)} orders${r.ordersWon} avgBid${r.avgBid.toFixed(1)} invalid${r.invalid} capLeft${r.avgCapLeft.toFixed(1)}`),

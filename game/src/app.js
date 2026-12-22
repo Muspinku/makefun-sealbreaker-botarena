@@ -1,5 +1,5 @@
 // SEALBREAKER screens: arena live duel, replay, leaderboard, version comparison, developer.
-import { runDuel, flatEvents, runningTotals, whyWonLost, START_CAPACITY } from './duel-engine.js';
+import { runDuel, flatEvents, runningTotals, whyWonLost, marginAudit, START_CAPACITY } from './duel-engine.js';
 import { BOTS, botById, EXAMPLE_BOT_CODE } from './bot-interface-and-bots.js';
 import { roundRobinLeaderboard, compareVersions, exportDuelLogJson, importDuelLogJson } from './leaderboard-version-log.js';
 
@@ -152,6 +152,7 @@ function renderReplay() {
   </div>
   <div class="bottom">
     <div class="panel"><h3>ORDERS AROUND THIS ONE — AUDIT TRAIL</h3><div class="audit" style="font-size:15px;line-height:1.55">${auditList(log, state.step)}</div></div>
+    <div class="panel"><h3>MARGIN AUDIT — WHERE THE GAP WAS DECIDED</h3><div class="foot" style="margin:0">${(() => { const m = marginAudit(log); const side = m.gap === 0 ? 'dead level' : `${esc(nameOf(m.gap > 0 ? log.botA : log.botB))} by ${Math.abs(m.gap)}`; const top = m.decisive.map((d) => `leg ${d.leg} order ${d.index + 1} (${d.swing > 0 ? '+' : ''}${d.swing}, ${esc(d.reason)})`).join(' · '); return `Final gap: <b>${side}</b> · ${m.onePoint} orders settled by exactly 1 point · ${m.ties} seat-priority ties.<br>Biggest swings: ${top}.<br>Every swing summed order-by-order rebuilds the gap exactly: <b>${m.consistent ? 'audit consistent' : 'AUDIT MISMATCH'}</b>.`; })()}</div></div>
     <div class="panel"><h3>THE RULES BEING REPLAYED</h3><div class="foot" style="margin:0">30 orders, size 1–5, ceiling 8–28 · capacity 24 per bot per leg · cost 3/unit · hidden integer bid <b>&gt; cost</b> and <b>≤ ceiling</b> or pass · lowest valid bid wins, equal bids → <b>Seat A</b> · winner profit = bid − cost, capacity −size · same orders replayed with seats swapped, higher total wins, equal totals draw.</div></div>
   </div>`;
   wireDuelControls(); wireTimeline();
