@@ -261,6 +261,7 @@ function renderArena() {
   <div class="duel">
     ${botCard(log, e, 'A', totals)}
     <section class="card order" aria-label="Current order">
+      <div class="selorder">SELECTED ORDER — NOT FINAL<br>score so far ${esc(nameOf(e.seatA.bot))} ${e.seatA.bot === log.botA ? totals.a : totals.b} — ${e.seatB.bot === log.botA ? totals.a : totals.b} ${esc(nameOf(e.seatB.bot))}</div>
       <div class="ordtitle">LEG ${e.leg}/2 · ORDER ${e.index + 1}/30</div>
       <div class="units" aria-hidden="true">${'▣'.repeat(e.size)}</div>
       <div>delivery size <b>${e.size} unit${e.size > 1 ? 's' : ''}</b> · cost ${e.size}×3 = ${e.cost}</div>
@@ -294,13 +295,14 @@ function waterfall(log, cur) {
     return `<button data-step="${i}" class="wfbar ${cls} ${i === turn ? 'wfturn' : ''} ${i === cur ? 'wfcur' : ''}" style="height:${h}px" title="Order ${i + 1} (leg ${events[i].leg} #${events[i].index + 1}): gap ${g >= 0 ? '+' : ''}${g} for ${esc(nameOf(log.botA))}" aria-label="Waterfall order ${i + 1}, gap ${g}"></button>`;
   }).join('');
   const te = events[turn];
-  return { html: `<div class="waterfall" role="img" aria-label="Margin waterfall: cumulative score gap after each of the 60 orders">${bars}</div>
+  return { html: `<div class="waterfall" role="img" aria-label="Margin waterfall: cumulative score gap after each of the 60 orders">${bars}</div><div class="wflegend"><span><i class="sw wfA"></i>${esc(nameOf(log.botA))} ahead (gap +)</span><span><i class="sw wfB"></i>${esc(nameOf(log.botB))} ahead (gap \u2212)</span><span><i class="sw turnsw"></i>turning point</span><span><i class="sw cursel"></i>selected order</span></div><div class="wfaxis"><span>y: cumulative gap (pts)</span><span>x: order 1 \u2192 60 \u00b7 leg 1 #1\u201330 \u2192 leg 2 #1\u201330</span></div>
     <div class="turnlabel">▲ TURNING POINT — order #${turn + 1} (leg ${te.leg} #${te.index + 1}): ${te.winnerBot ? esc(nameOf(te.winnerBot)) + ' +' + te.profit : 'nobody'} · gap ${gaps[turn] >= 0 ? '+' : ''}${gaps[turn]} (${esc(nameOf(log.botA))} ${gaps[turn] >= 0 ? 'ahead' : 'behind'}) — click any bar to replay that order.</div>`, turn };
 }
 
 function renderReplay() {
   const log = currentLog(); const e = flatEvents(log)[state.step];
   const why = whyWonLost(log, e); const totals = runningTotals(log, state.step);
+  const headline = (e.winnerBot && e.reason === 'lower valid bid') ? `${nameOf(e.winnerBot)} — bid margin ${Math.abs(e.seatA.bid - e.seatB.bid)} · profit +${e.profit}` : why.headline;
   const m = marginAudit(log); const wf = waterfall(log, state.step);
   const decisive = m.decisive.map((d) => `leg ${d.leg} order ${d.index + 1} (${d.swing >= 0 ? '+' : ''}${d.swing}, ${esc(d.reason)})`).join(' · ');
   $app.innerHTML = `
@@ -312,7 +314,7 @@ function renderReplay() {
     <span>Leg ${e.leg} · Order ${e.index + 1}/30 · size ${e.size} · ceiling ${e.ceiling} · cost ${e.cost}</span></div>
   <div class="grid2">
     <section class="panel">
-      <div class="why">${esc(why.headline)}</div>
+      <div class="why">${esc(headline)}</div>
       <div class="whydetail">${esc(why.detail)}</div>
       <p class="whydetail small2">Bids opened: <b>${esc(nameOf(e.seatA.bot))} (Seat A★) ${e.seatA.bid ?? 'pass'}</b> vs <b>${esc(nameOf(e.seatB.bot))} (Seat B) ${e.seatB.bid ?? 'pass'}</b> · reason: <b>${esc(e.reason)}</b><br>
       Score so far after this order (both legs): <b>${esc(nameOf(log.botA))} ${totals.a} — ${totals.b} ${esc(nameOf(log.botB))}</b> · capacity left ${e.capAfter.capA} / ${e.capAfter.capB}<br>
@@ -406,12 +408,12 @@ function compareXY(vx, vy) {
   const seeds = Array.from({ length: 12 }, (_, i) => 'version-' + (i + 1));
   const outcome = (e, id) => e.winnerBot === id ? 'won +' + e.profit : e.winnerBot ? 'lost (' + nameOf(e.winnerBot) + ' +' + e.profit + ')' : 'nobody';
   let totalX = 0, totalY = 0; const recX = { w: 0, d: 0, l: 0 }, recY = { w: 0, d: 0, l: 0 };
-  const perOpponent = [], changed = [];
+  const perOpponent = [], changed = [], perSeed = {};
   for (const opp of opponents) {
     let sx = 0, sy = 0;
     for (const seed of seeds) {
       const lx = runDuel(X, opp, seed), ly = runDuel(Y, opp, seed);
-      sx += lx.totals[X.id]; sy += ly.totals[Y.id];
+      sx += lx.totals[X.id]; sy += ly.totals[Y.id]; perSeed[seed] = (perSeed[seed] || 0) + ly.totals[Y.id] - lx.totals[X.id];
       recX[lx.winner === X.id ? 'w' : lx.winner === 'draw' ? 'd' : 'l']++;
       recY[ly.winner === Y.id ? 'w' : ly.winner === 'draw' ? 'd' : 'l']++;
       const ex = flatEvents(lx), ey = flatEvents(ly);
@@ -424,16 +426,18 @@ function compareXY(vx, vy) {
     perOpponent.push({ opponent: opp.name, x: sx, y: sy, delta: sy - sx });
   }
   const mixed = [];
-  for (let i = 0; mixed.length < 8 && i < changed.length; i++) {
-    const c = changed.find((x) => x.opp === opponents[i % 3].id && !mixed.includes(x));
+  for (let i = 0; mixed.length < 8 && i < seeds.length * opponents.length; i++) {
+    const c = changed.find((x) => x.seed === seeds[i % seeds.length] && x.opp === opponents[i % opponents.length].id && !mixed.includes(x))
+      || changed.find((x) => x.seed === seeds[i % seeds.length] && !mixed.includes(x));
     if (c) mixed.push(c);
   }
-  return (versionCache[key] = { X, Y, opponents, totalX, totalY, delta: totalY - totalX, recX, recY, perOpponent, changed, mixed, duels: opponents.length * seeds.length });
+  return (versionCache[key] = { X, Y, opponents, totalX, totalY, delta: totalY - totalX, recX, recY, perOpponent, perSeed, seeds, changed, mixed, duels: opponents.length * seeds.length });
 }
 function renderVersion() {
   const c = compareXY(state.vx, state.vy);
   const rec = (r) => `${r.w}W ${r.d}D ${r.l}L`;
   const oppRows = c.perOpponent.map((o) => `<tr><td>${esc(o.opponent)}</td><td>${o.x}</td><td>${o.y}</td><td class="${o.delta >= 0 ? 'pos' : 'neg2'}">${o.delta >= 0 ? '+' : ''}${o.delta}</td></tr>`).join('');
+  const seedRows = c.seeds.map((sd) => { const d = c.perSeed[sd] || 0; return `<span class="seedchip">${esc(sd.replace('version-', 'v'))} <b class="${d >= 0 ? 'pos' : 'neg2'}">${d >= 0 ? '+' : ''}${d}</b></span>`; }).join('');
   const changedRows = c.mixed.map((x) => `<button class="changedrow" data-changed="${x.opp}|${x.seed}|${x.flat}" title="Replay ${esc(versionLabel(state.vy))} vs ${esc(nameOf(x.opp))}, seed ${x.seed}, order ${x.flat + 1}">vs <b class="opp">${esc(nameOf(x.opp))}</b> ${x.seed} L${x.leg}#${x.index + 1} s${x.size} c${x.ceiling}: X ${esc(x.ox)} → Y <b class="out">${esc(x.oy)}</b> <span class="replaygo">▸ replay</span></button>`).join('');
   $app.innerHTML = `
   <h1 class="screen">VERSION COMPARISON — <span>${esc(versionLabel(state.vx))} vs ${esc(versionLabel(state.vy))}, identical tasks</span></h1>
@@ -448,10 +452,11 @@ function renderVersion() {
       <div class="delta ${c.delta < 0 ? 'neg' : ''}">${c.delta >= 0 ? '+' : ''}${c.delta}</div>
       <div class="whydetail">X ${esc(versionLabel(state.vx))} <b>${c.totalX} pts</b> (${rec(c.recX)})<br>Y ${esc(versionLabel(state.vy))} <b>${c.totalY} pts</b> (${rec(c.recY)})</div>
       <table aria-label="Per-opponent scores"><thead><tr><th>OPPONENT</th><th>X</th><th>Y</th><th>DELTA</th></tr></thead><tbody>${oppRows}</tbody></table>
+      <div class="seeddelta"><h3>DELTA PER SEED (Y \u2212 X, 3 OPPONENTS)</h3><div class="seedgrid">${seedRows}</div></div>
     </section>
     <section class="panel">
       <h3>ORDERS CHANGED — ${c.changed.length.toLocaleString('en-US')} OF ${(c.duels * 60).toLocaleString('en-US')} (${c.duels} DUELS × 60) · CLICK ONE TO REPLAY IT</h3>
-      <p class="small" style="margin:2px 0 6px">First changed orders vs each opponent, mixed — clicking jumps to the replay of that exact order (Y vs that opponent, same seed).</p>
+      <p class="small" style="margin:2px 0 6px">Changed orders sampled across seeds & opponents — click to replay that exact order. Code: <b>L1#6</b> = leg 1 order 6 \u00b7 <b>s2</b> = size 2 \u00b7 <b>c9</b> = ceiling 9.</p>
       ${changedRows || '<p class="small">No order changed between X and Y on these tasks.</p>'}
       <div class="devstrip"><h2>ADD A BOT IN 30 SECONDS</h2>
       <p class="small" style="margin:4px 0">One function · s = {size, ceiling, cost, capacity, ordersLeft} · paste it on the Developer page and it plays everywhere.</p>

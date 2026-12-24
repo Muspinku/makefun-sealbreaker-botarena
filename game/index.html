@@ -146,6 +146,30 @@ td { padding: 6px 8px; } .matrix td, .matrix th { padding: 3px 5px; } .mcell { p
 .matrix td, .matrix th { padding: 3px 5px; } .mcell { padding: 5px 1px; font-size: 14.5px; white-space: nowrap; }
 .champstrip { margin-top: 10px; } .champstrip > div { padding: 9px 13px; } .champstrip b { font-size: 22px; }
 @media (max-width: 900px) { .champstrip, .verdicts { grid-template-columns: 1fr; } }
+/* audit screenshot 24 Dec: selected-order label, waterfall legend/axis, compact devstrip, thumbnail legibility */
+.selorder { display:inline-block; background:#f5b921; color:#111827; font-weight:900; font-size:14px; letter-spacing:0; line-height:1.35; border-radius:9px; padding:5px 10px; margin-bottom:7px; }
+.wflegend { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:14px; font-weight:800; color:#dbe6f5; margin:5px 0 2px; }
+.wflegend .sw { display:inline-block; width:14px; height:14px; border-radius:3px; margin-right:5px; vertical-align:-2px; }
+.wflegend .turnsw { background:transparent; outline:3px solid #4ade80; outline-offset:-3px; }
+.wflegend .cursel { background:transparent; outline:3px solid #fff; outline-offset:-3px; }
+.wfaxis { display:flex; justify-content:space-between; gap:10px; font-size:13.5px; font-weight:700; color:#93a7c4; margin-bottom:6px; }
+.devstrip h2 { font-size:19px; }
+.devstrip pre { font-size:12.5px; line-height:1.35; padding:7px 10px; }
+.devstrip .small { font-size:12.5px; }
+.exportline { font-size:15px; margin-top:6px; }
+.seeddelta { margin-top:12px; border-top:2px solid #2a3a55; padding-top:9px; }
+.seedgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:6px; }
+.seedchip { background:#0a0e16; border:1px solid #2a3a55; border-radius:8px; padding:5px 8px; font-family:Consolas,monospace; font-size:16px; font-weight:700; color:#c2d2e8; text-align:center; }
+.char { font-size:14px; line-height:1.35; }
+.identity { font-size:14.5px; }
+.timeline button { height:24px; font-size:12.5px; }
+.leglabel { font-size:13px; }
+.audit { font-size:14.5px; }
+.matrix th { font-size:17px; padding:6px 4px; text-align:center; }
+.mname { font-size:15px; }
+.mcell { font-size:16px; }
+.panel h3 { font-size:15.5px; }
+.statgrid .simok b { font-size:22px; }
 </style>
 </head>
 <body>
