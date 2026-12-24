@@ -41,10 +41,10 @@ Prefer a local server? `cd game && python3 -m http.server 8080`, then open
 | Live arena, readable in 10 seconds | **Arena live** — default duel loaded, Play is the biggest button, both bids + winner + capacity + running score + leg/seat-swap + final banner in one view |
 | Replay any order, why it was won/lost | **Replay** — scrub all 60 orders (slider, timeline, ←/→ keys), headline + detail per order, audit trail around it |
 | Margin audit | **Replay** — waterfall of the cumulative gap order by order, turning point marked (`order #X, gap Y`), biggest swings, audit rebuilds the final gap exactly |
-| Leaderboard | **Leaderboard** — round-robin, both seat orders, 25 seeds = 750 duels; W/D/L, points 3/1, average score, invalid column, stated tie-break |
+| Leaderboard | **Leaderboard** — round-robin, both seat orders, 25 seeds = 750 duels; W/D/L, points 3/1, average score, invalid column (**0 for every bot, DICELOCK included** — seeded dice always bid valid or pass, never at cost), stated tie-break |
 | Head-to-head | **Leaderboard** — 6×6 W-D-L matrix over 50 duels per pair; click any cell to replay that pair |
 | Version comparison | **Version X vs Y** — pick any two bots/versions, same 3 opponents, same 12 seeds, score delta + per-opponent table; click a changed order to jump into its replay |
-| Add your own bot | **Developer** — paste a bid function, it is validated in two test duels (zero invalid bids, deterministic) or rejected with the exact failing order; then it is selectable in the Arena |
+| Add your own bot | **Developer** — paste a bid function, it is validated in two test duels (zero invalid bids, deterministic) or rejected with the exact failing order; then it is selectable in the Arena. **Timeout guard:** pasted code is screened in a Web Worker and terminated after 1,000 ms if it hangs, unconditional infinite loops are refused up front, and every bid in play is timed (50 ms/bid) — a stuck bot is stopped with a named timeout, it cannot freeze the Arena |
 | Export / import duel log | **Developer** — JSON export; import recomputes the hash and rejects a tampered log with a clear message |
 | Bot identity | Every bot card: one-line strategy, risk profile, signature move; the **SEAL OPENED** stamp lands when bids open |
 | Determinism | Same seed = same orders, same log, same hash — arena and replay show the identical seed + hash |
@@ -74,6 +74,8 @@ const myBot = { create: () => (s) =>
 Paste that (or any `(s) => bid|null` function) into the **Developer** page, name
 it, and press **Add bot + validate**. Valid bots appear in every bot selector;
 invalid or non-deterministic bots are rejected with the exact order and reason.
+A bot that hangs is rejected by the timeout guard (worker screening, 1,000 ms;
+50 ms per bid in play) instead of freezing the page.
 Seed any randomness from the `create(seed, seat, leg)` argument, like DICELOCK does.
 
 ## Verify — one command

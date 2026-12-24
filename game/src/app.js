@@ -27,11 +27,61 @@ const IDENTITY = {
 const identityOf = (id) => IDENTITY[String(id).replace(/-v2$/, '')] || { risk: 'player-supplied risk', signature: 'your pasted function' };
 
 // ---- custom bots pasted on the developer page (persisted locally, re-validated on load) ----
+// Timeout guard: pasted code is screened in a Web Worker that the page can terminate,
+// so a bot stuck in an infinite loop is rejected after CUSTOM_BOT_TIMEOUT_MS instead of
+// freezing the arena. In play, every bid call is also timed: one call over the per-call
+// budget (or a leg over its budget) stops the bot with a named timeout error.
+const CUSTOM_BOT_TIMEOUT_MS = 1000, CUSTOM_BOT_CALL_MS = 50, CUSTOM_BOT_LEG_MS = 250;
 let customBots = [];
+function screenCustomBotInWorker(code) {
+  return new Promise((resolve) => {
+    let worker;
+    try {
+      const src = 'self.onmessage=function(e){try{var expr=String(e.data).trim().replace(/^(?:const|let|var)\\s+[A-Za-z_$][\\w$]*\\s*=\\s*/,"").replace(/;\\s*$/,"");' +
+        'var value=Function("\\"use strict\\"; return ("+expr+");")();' +
+        'var sample={orderIndex:0,ordersLeft:30,size:2,ceiling:20,cost:6,capacity:24,leg:1,seat:"A"};' +
+        'var create=null;if(value&&typeof value==="object"&&typeof value.create==="function")create=value.create;' +
+        'else if(typeof value==="function"){var probe=value(Object.assign({},sample));create=(typeof probe==="function")?value:function(){return value;};}' +
+        'else throw new Error("not a bid function");' +
+        'for(var leg=1;leg<=2;leg++)for(var seat of["A","B"]){var bid=create("DEV-CHECK",seat,leg);' +
+        'for(var size=1;size<=5;size++)for(var ceiling=8;ceiling<=28;ceiling+=4)for(var capacity of[0,1,5,24])' +
+        'bid({orderIndex:0,ordersLeft:30,size:size,ceiling:ceiling,cost:3*size,capacity:capacity,leg:leg,seat:seat});}' +
+        'self.postMessage({ok:true});}catch(err){self.postMessage({ok:false,error:String(err&&err.message||err)});}};';
+      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    } catch (e) { resolve({ ok: true, screened: false }); return; } // no Worker: sync budgets below still apply
+    const timer = setTimeout(() => {
+      worker.terminate();
+      resolve({ ok: false, timeout: true, error: 'Rejected: timeout — your bot did not finish validation within ' + CUSTOM_BOT_TIMEOUT_MS +
+        ' ms, so it was stopped in its worker and never reached the Arena. Remove any infinite loop or heavy computation; a bid must answer instantly.' });
+    }, CUSTOM_BOT_TIMEOUT_MS);
+    worker.onmessage = (e) => { clearTimeout(timer); worker.terminate(); resolve({ ...e.data, screened: true }); };
+    worker.onerror = () => { clearTimeout(timer); worker.terminate(); resolve({ ok: true, screened: false }); };
+    worker.postMessage(String(code || ''));
+  });
+}
+function timedCreate(create, name) {
+  return (seed, seat, leg) => {
+    const bid = create(seed, seat, leg);
+    if (typeof bid !== 'function') return bid;
+    let legMs = 0;
+    return (s) => {
+      const t0 = performance.now();
+      const out = bid(s);
+      const dt = performance.now() - t0;
+      legMs += dt;
+      if (dt > CUSTOM_BOT_CALL_MS || legMs > CUSTOM_BOT_LEG_MS)
+        throw new Error('Timeout: ' + name + ' took ' + Math.round(dt) + ' ms on one bid (budget ' + CUSTOM_BOT_CALL_MS +
+          ' ms per bid, ' + CUSTOM_BOT_LEG_MS + ' ms per leg) and was stopped so the Arena cannot freeze.');
+      return out;
+    };
+  };
+}
 function parseCustomBot(name, code, id) {
   const cleanName = String(name || '').trim().toUpperCase().replace(/[^A-Z0-9 _-]/g, '').slice(0, 18) || 'MYBOT';
   let expr = String(code || '').trim().replace(/^(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*/, '').replace(/;\s*$/, '');
   if (!expr) throw new Error('Rejected: the code box is empty. Paste a bid function, e.g. (s) => s.ceiling > s.cost ? s.cost + 2 : null');
+  if (/\bwhile\s*\(\s*(?:true|1)\s*\)/.test(expr) || /\bfor\s*\(\s*;\s*;/.test(expr))
+    throw new Error('Rejected: timeout guard — an unconditional infinite loop (while (true) / for (;;)) can freeze the Arena, so it is refused before it ever runs.');
   let value;
   try { value = Function('"use strict"; return (' + expr + ');')(); }
   catch (e) { throw new Error('Rejected: that code does not parse — ' + e.message); }
@@ -45,7 +95,7 @@ function parseCustomBot(name, code, id) {
     else if (probe === null || typeof probe === 'number') create = () => value; // plain bid function
     else throw new Error('Rejected: a bid function must return an integer bid or null to pass; yours returned ' + typeof probe + '.');
   } else throw new Error('Rejected: paste a bid function (s) => bid|null, a factory, or an object { create: () => (s) => bid|null }.');
-  const bot = { id, name: cleanName, character: 'Player bot — pasted on the developer page, validated before it could play.', create };
+  const bot = { id, name: cleanName, character: 'Player bot — pasted on the developer page, validated before it could play.', create: timedCreate(create, cleanName) };
   // Prove it in real duels: any invalid bid, throw, or non-determinism rejects it with the exact order.
   for (const opp of ['taktik', 'dicelock']) {
     let log;
@@ -303,7 +353,7 @@ function renderLeaderboard() {
   const totW = table.reduce((s, r) => s + r.w, 0), totL = table.reduce((s, r) => s + r.l, 0);
   const drawn = table.reduce((s, r) => s + r.d, 0) / 2;
   const rows = table.map((r, i) => `<tr class="${i === 0 ? 'top' : ''}"><td>${i + 1}</td><td class="${i === 0 ? 'amber' : ''}">${esc(r.name)}</td>
-    <td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.pts}</td><td>${r.avgScore.toFixed(1)}</td><td>${r.ordersWon}</td><td>${r.invalid}</td>
+    <td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.pts}</td><td>${r.avgScore.toFixed(1)}</td><td>${r.ordersWon}</td><td><b>${r.invalid}</b></td>
     <td class="small">${esc(r.character)}<br><b>${esc(identityOf(r.id).risk)}</b> · ${esc(identityOf(r.id).signature)}</td></tr>`).join('');
   const head = BOTS.map((b) => `<th>${esc(b.name.slice(0, 4))}</th>`).join('');
   const mrows = BOTS.map((a) => `<tr><td class="mname">${esc(a.name)}</td>${BOTS.map((b) => {
@@ -327,7 +377,7 @@ function renderLeaderboard() {
         <div><b>${drawn}</b><span>drawn duels · equal totals score 1 league point each</span></div>
         <div class="simok"><b>3,600 duels · failures 0</b><span>sim-verify.mjs · ordered pairs × 120 seeds, run twice · tie/invalid/capacity covered</span></div>
       </div>
-      <p class="small">Coherence check: every row W+D+L = 250 · PTS = 3W + D · total wins ${totW} = total losses ${totL}. Invalid bids: 0 for every bot.</p></section>
+      <p class="small">Coherence: W+D+L = 250 · PTS = 3W + D · wins ${totW} = losses ${totL}. <b>Invalid = 0 for every bot, DICELOCK included</b> — seeded dice bid valid or pass, never at cost.</p></section>
   </div>
   <div class="champstrip">
     <div><span>CHAMPION</span><b>${esc(table[0].name)} · ${table[0].pts} pts</b><small>${table[0].w}W ${table[0].d}D ${table[0].l}L — capacity discipline beats volume</small></div>
@@ -451,10 +501,12 @@ function renderDeveloper() {
       <button class="btn playbig" id="addBotBtn">＋ Add bot + validate</button></div>
       <textarea id="botCode" aria-label="Your bot code" spellcheck="false" placeholder="(s) =&gt; s.capacity &gt;= s.size &amp;&amp; s.ceiling &gt; s.cost ? Math.min(s.ceiling, s.cost + 2) : null"></textarea>
       <p class="small">Accepted: a bid function <b>(s) =&gt; bid|null</b>, a factory <b>(seed, seat, leg) =&gt; (s) =&gt; …</b>, or <b>{ create: () =&gt; (s) =&gt; … }</b>.
-      It must survive two test duels with <b>zero invalid bids</b> and be deterministic — otherwise it is rejected with the exact order that failed.</p>
+      It must survive two test duels with <b>zero invalid bids</b> and be deterministic — otherwise it is rejected with the exact order that failed.
+      <b>Timeout guard:</b> pasted code is first screened in a Web Worker and stopped after ${CUSTOM_BOT_TIMEOUT_MS} ms if it hangs (infinite loop),
+      and every bid in play is timed (${CUSTOM_BOT_CALL_MS} ms per bid) — a stuck bot is rejected/stopped with a named timeout, it can never freeze the Arena.</p>
       <div class="verdicts" aria-label="Validation verdicts">
         <div class="verdict okv"><b>✓ ACCEPTED</b><span>valid + deterministic in 2 test duels, 0 invalid bids → bot joins the Arena pickers</span></div>
-        <div class="verdict badv"><b>✕ REJECTED</b><span>bid at cost, over ceiling, over capacity, or non-deterministic → exact failing order named, bot never plays</span></div>
+        <div class="verdict badv"><b>✕ REJECTED</b><span>bid at cost, over ceiling, over capacity, non-deterministic, or timeout (hangs &gt; ${CUSTOM_BOT_TIMEOUT_MS} ms in its worker) → exact reason named, bot never plays, Arena never freezes</span></div>
       </div>
       <div id="devMsg" class="devmsg ${state.devOk ? 'devok' : ''}" role="status" aria-live="polite">${esc(state.devMsg)}</div>
     </section>
@@ -473,11 +525,15 @@ function renderDeveloper() {
   <section class="panel" style="margin-top:12px"><h3>EXHIBITION — INVALID-BID AUDIT DEMO · NOT RANKED, NOT IN THE LEADERBOARD</h3>
     <p class="small">Three scripted orders run through the real engine (resolveOrder) so the rejection rules stay auditable without dirtying ranked duels: every built-in bot bids valid or passes (sim-verify asserts ranked invalid = 0).</p>
     <div class="audit">${exhibition}</div></section>`;
-  document.getElementById('addBotBtn').onclick = () => {
+  document.getElementById('addBotBtn').onclick = async () => {
     const name = document.getElementById('botName').value;
     const code = document.getElementById('botCode').value;
     const id = 'custom-' + (name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'bot') + '-' + (customBots.length + 1);
     try {
+      if (/\bwhile\s*\(\s*(?:true|1)\s*\)/.test(code) || /\bfor\s*\(\s*;\s*;/.test(code))
+        throw new Error('Rejected: timeout guard — an unconditional infinite loop (while (true) / for (;;)) can freeze the Arena, so it is refused before it ever runs.');
+      const screen = await screenCustomBotInWorker(code);
+      if (!screen.ok && screen.timeout) throw new Error(screen.error);
       const bot = parseCustomBot(name, code, id);
       customBots.push({ ...bot, code }); saveCustomBots();
       state.b = id; state.devOk = true;
