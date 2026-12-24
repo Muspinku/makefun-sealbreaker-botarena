@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const { runDuel, flatEvents, runningTotals, whyWonLost, marginAudit, START_CAPACITY, BOTS, botById, EXAMPLE_BOT_CODE, roundRobinLeaderboard, compareVersions, exportDuelLogJson, importDuelLogJson } = window.SEALBREAKER;
+const { runDuel, resolveOrder, flatEvents, runningTotals, whyWonLost, marginAudit, START_CAPACITY, BOTS, botById, EXAMPLE_BOT_CODE, roundRobinLeaderboard, compareVersions, exportDuelLogJson, importDuelLogJson } = window.SEALBREAKER;
 // SEALBREAKER screens: arena live duel, replay, leaderboard, version comparison, developer.
 
 const params = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -160,11 +160,11 @@ function renderReplay() {
 }
 
 function renderLeaderboard() {
-  if (!leagueCache) leagueCache = roundRobinLeaderboard(20);
+  if (!leagueCache) leagueCache = roundRobinLeaderboard(25);
   const { table, duels, seedsPerPair } = leagueCache;
   const totW = table.reduce((n, r) => n + r.w, 0), totL = table.reduce((n, r) => n + r.l, 0);
   $app.innerHTML = `<h1 class="screen">LEADERBOARD — <span>round-robin, both seat orders</span></h1>
-  <div class="foot" style="margin:0 0 8px">Every pair duels in <b>both seat orders</b> on <b>${seedsPerPair} seeds</b> (league-1…league-${seedsPerPair}) = <b>${duels} duels</b>, 200 per bot. League points: <b>3 win · 1 draw</b>. Same seeds for everyone — rerun it, same table.</div>
+  <div class="foot" style="margin:0 0 8px">Every pair duels in <b>both seat orders</b> on <b>${seedsPerPair} seeds</b> (league-1…league-${seedsPerPair}) = <b>${duels} duels</b>, ${table[0].matches} per bot. League points: <b>3 win · 1 draw</b>. Same seeds for everyone — rerun it, same table.</div>
   <table><tr><th>#</th><th>BOT</th><th>W</th><th>D</th><th>L</th><th>PTS</th><th>AVG SCORE</th><th>ORDERS WON</th><th>AVG BID</th><th>INVALID</th><th>CAP LEFT/LEG</th><th>CHARACTER</th></tr>
   ${table.map((r, i) => `<tr class="${i === 0 ? 'top' : ''}"><td>${i + 1}</td><td class="${i === 0 ? 'amber' : ''}">${esc(r.name)}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td><b>${r.pts}</b></td><td>${r.avgScore.toFixed(1)}</td><td>${r.ordersWon}</td><td>${r.avgBid.toFixed(1)}</td><td>${r.invalid}</td><td>${r.avgCapLeft.toFixed(1)}</td><td class="small">${esc(r.character)}</td></tr>`).join('')}
   </table>
@@ -174,7 +174,7 @@ function renderLeaderboard() {
     <div class="panel"><h3>DRAWN DUELS</h3><div class="why">${table.reduce((n, r) => n + r.d, 0) / 2}</div><div class="small">equal totals after both legs score 1 league point each</div></div>
     <div class="panel" style="border:2px solid #f5b921"><h3 style="color:#f5b921">SIM-VERIFIED · FAILURES 0</h3><div class="why" style="color:#4ade80">3,600 duels</div><div class="small">sim-verify.mjs · ordered pairs × 120 seeds, run twice · tie/invalid/capacity covered</div></div>
   </div>
-  <div class="foot">Coherence check: every row W+D+L = 200 matches · PTS = 3W + D · total wins ${totW} = total losses ${totL}. Behaviour is visible in the numbers: UNDERCUT bids lowest (avg 12.3) and empties its capacity, CEILINGSNIPER wins fewest orders and keeps ~19 capacity, DICELOCK is the only bot with invalid at-cost bids.</div>`;
+  <div class="foot">Coherence check: every row W+D+L = ${table[0].matches} matches · PTS = 3W + D · total wins ${totW} = total losses ${totL}. Behaviour is visible in the numbers: UNDERCUT bids lowest (avg 12.3) and empties its capacity, CEILINGSNIPER wins fewest orders and keeps ~19 capacity, DICELOCK's dice stay last (50/2/198) with zero invalid bids — invalid proof lives in the Developer exhibition demo.</div>`;
 }
 
 function renderVersion() {
@@ -213,7 +213,7 @@ function renderVersion() {
       </div>
     </div>
   </div>
-  <div class="foot"><b>What v2 changes:</b> TAKTIK raises its margin target at every scarcity level · UNDERCUT charges more for big orders · VAULTMARGIN enters thinner orders and bids to win · DICELOCK never bids at cost · CEILINGSNIPER widens its target window · HOARDGUARD spends a little capacity. Switch the bot above — same opponents, same seeds, honest delta either way.</div>`;
+  <div class="foot"><b>What v2 changes:</b> TAKTIK raises its margin target at every scarcity level · UNDERCUT charges more for big orders · VAULTMARGIN enters thinner orders and bids to win · DICELOCK halves its pass rate 12%→6% (still never at cost) · CEILINGSNIPER widens its target window · HOARDGUARD spends a little capacity. Switch the bot above — same opponents, same seeds, honest delta either way.</div>`;
   document.getElementById('vbase').onchange = (e) => { state.versionBase = e.target.value; render(); };
   document.getElementById('devOpen').onclick = () => { state.screen = 'developer'; render(); };
 }
@@ -244,6 +244,10 @@ function renderDeveloper() {
       <h3 style="margin-top:10px">BUILT-IN BOTS</h3>
       <div class="small">${BOTS.map((b) => `<b style="color:#fff">${esc(b.name)}</b> — ${esc(b.character)}`).join('<br>')}</div>
     </div>
+  </div>
+  <div class="panel" style="margin-top:12px"><h3>EXHIBITION — INVALID-BID AUDIT DEMO · NOT RANKED, NOT IN THE LEADERBOARD</h3>
+  <div class="small">Three scripted orders run through the real engine (<b>resolveOrder</b>) so the rejection rules stay auditable without dirtying ranked duels: every built-in bot now bids valid or passes (sim-verify asserts ranked invalid = 0).</div>
+  ${[[{ index: 0, size: 2, ceiling: 20 }, 6, 9, 'at cost'], [{ index: 1, size: 3, ceiling: 24 }, 8, 14, 'below cost'], [{ index: 2, size: 1, ceiling: 12 }, 13, 5, 'above ceiling']].map(([o, bidA, bidB]) => { const r = resolveOrder(o, bidA, bidB, 24, 24); return `<div class="foot">size ${o.size} · cost ${r.cost} · ceiling ${o.ceiling} — Seat A bids <b>${bidA}</b> → <b>${esc(r.validA.reason)} ✗</b> · Seat B bids <b>${bidB}</b> → valid, wins +${r.profit} (${esc(r.reason)})</div>`; }).join('')}
   </div>`;
   document.getElementById('exportBtn').onclick = () => {
     const text = exportDuelLogJson(log);

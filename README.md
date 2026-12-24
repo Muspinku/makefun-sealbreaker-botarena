@@ -70,17 +70,20 @@ an integer bid or `null` to pass. Register the bot in the `BOTS` list in
 be deterministic: seed any randomness from the `seed` argument (see DICELOCK).
 
 Built-in bots: UNDERCUT (low-bid volume), VAULTMARGIN (margin keeper), TAKTIK
-(adapts to capacity vs orders left), DICELOCK (seeded-random, sometimes bids
-at cost and is invalid), CEILINGSNIPER (ceiling−1 on small rich orders only),
+(adapts to capacity vs orders left), DICELOCK (seeded-random uniform valid
+bid from cost+1 to ceiling — the dice never bid at cost), CEILINGSNIPER (ceiling−1 on small rich orders only),
 HOARDGUARD (capacity conservative).
 
 ## Verify
 
 The duel rules and determinism were simulation-tested over 3,600 duels
 (`sim-verify.mjs`: every ordered bot pair × 120 seeds, each run twice):
-same-seed logs and hashes identical, bid-at-cost invalid, tie goes to Seat A,
-capacity never negative, seat swap and totals checked from the event log —
-failures 0. `main.ts` (Node 22) copies
+same-seed logs and hashes identical, bid-at-cost/below-cost/above-ceiling
+invalid (proven in the Developer screen's labelled exhibition demo, not in
+ranked play), ranked invalid bids = 0 asserted, tie goes to Seat A, capacity
+never negative, seat swap and totals checked from the event log — failures 0.
+The Leaderboard screen runs the full round-robin live: 15 pairs × 2 seat
+orders × 25 seeds = 750 duels, 250 per bot. `main.ts` (Node 22) copies
 `game/` and `screenshots/` to `/output` and writes `dossier.json`:
 
 ```sh

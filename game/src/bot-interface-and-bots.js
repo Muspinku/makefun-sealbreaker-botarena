@@ -26,11 +26,11 @@ const BOTS = [
       const late = s.ordersLeft <= 5 && s.capacity >= s.size * 2 ? -0.15 : 0;
       return Math.min(s.ceiling, s.cost + Math.max(1, Math.round(room(s) * Math.max(0.08, share + late))));
     }),
-  defineBot('dicelock', 'DICELOCK', 'Seeded-random — uniform bid from cost to ceiling; sometimes bids at cost and is invalid.',
+  defineBot('dicelock', 'DICELOCK', 'Seeded-random — uniform valid bid from cost+1 to ceiling; the dice never bid at cost.',
     (seed, seat, leg) => { const rnd = seededPrng(`dicelock:${seed}:${seat}:${leg}`); return (s) => {
-      if (s.capacity < s.size || room(s) < 0) return null;
+      if (s.capacity < s.size || room(s) < 1) return null; // no valid bid exists -> pass
       if (rnd() < 0.12) return null;
-      return s.cost + Math.floor(rnd() * (room(s) + 1)); // includes cost itself -> "invalid: at cost"
+      return s.cost + 1 + Math.floor(rnd() * room(s)); // uniform valid bid cost+1..ceiling, never at cost
     }; }),
   defineBot('ceilingsniper', 'CEILINGSNIPER', 'Sniper — ceiling−1 only on small, rich orders (size ≤ 2, ceiling ≥ 18); silent otherwise.',
     () => (s) => (fits(s) && s.size <= 2 && s.ceiling >= 18 ? s.ceiling - 1 : null)),
@@ -47,7 +47,7 @@ function botVersion(baseId, version) {
     undercut: () => (s) => (fits(s) ? Math.min(s.ceiling, s.cost + Math.max(2, Math.round(room(s) * (s.size >= 4 ? 0.55 : 0.44)))) : null), // v2 charges more, esp. for big capacity bites
     vaultmargin: () => (s) => (fits(s) && room(s) >= 4 ? s.cost + Math.ceil(room(s) * 0.68) : null), // v2 enters more, bids to actually win
     taktik: () => (s) => { if (!fits(s)) return null; const sc = s.capacity / Math.max(1, s.ordersLeft); const share = sc >= 1.2 ? 0.46 : sc >= 0.8 ? 0.58 : sc >= 0.5 ? 0.7 : 0.86; return Math.min(s.ceiling, s.cost + Math.max(1, Math.round(room(s) * share))); },
-    dicelock: (seed, seat, leg) => { const rnd = seededPrng(`dicelock:${seed}:${seat}:${leg}`); return (s) => { if (!fits(s)) return null; if (rnd() < 0.12) return null; return s.cost + 1 + Math.floor(rnd() * room(s)); }; }, // v2 never bids at cost
+    dicelock: (seed, seat, leg) => { const rnd = seededPrng(`dicelock:${seed}:${seat}:${leg}`); return (s) => { if (!fits(s)) return null; if (rnd() < 0.06) return null; return s.cost + 1 + Math.floor(rnd() * room(s)); }; }, // v2 halves the pass rate 12% -> 6%, still never at cost
     ceilingsniper: () => (s) => (fits(s) && s.size <= 3 && s.ceiling >= 15 ? s.ceiling - 2 : null), // v2 widens the target window
     hoardguard: () => (s) => (fits(s) && s.size <= 3 && room(s) >= 5 ? s.cost + Math.ceil(room(s) * 0.65) : null), // v2 spends a little capacity
   };

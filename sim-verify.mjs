@@ -17,6 +17,7 @@ const ord = { index: 0, size: 3, ceiling: 20 }; // cost 9
 ok(resolveOrder(ord, 9, 12, 24, 24).validA.reason === 'invalid: at cost', 'bid at cost invalid');
 ok(resolveOrder(ord, 9, 12, 24, 24).winnerSeat === 'B', 'only valid bid wins vs at-cost');
 ok(resolveOrder(ord, 21, 12, 24, 24).validA.reason === 'invalid: above ceiling', 'above ceiling invalid');
+ok(resolveOrder(ord, 8, 12, 24, 24).validA.reason === 'invalid: below cost', 'below cost invalid (exhibition demo)');
 ok(resolveOrder(ord, 12, 12, 24, 24).winnerSeat === 'A' && resolveOrder(ord, 12, 12, 24, 24).reason === 'seat priority on tie', 'tie -> seat A');
 ok(resolveOrder(ord, 10, 12, 24, 24).winnerSeat === 'A' && resolveOrder(ord, 10, 12, 24, 24).profit === 1, 'lower valid bid, profit bid-cost');
 ok(resolveOrder(ord, 10, 12, 2, 24).validA.reason === 'invalid: not enough capacity', 'capacity exhausted invalid');
@@ -33,7 +34,7 @@ ok(exampleBot.create()({ size: 2, ceiling: 20, cost: 6, capacity: 24, ordersLeft
 ok(exampleBot.create()({ size: 2, ceiling: 20, cost: 6, capacity: 1, ordersLeft: 30 }) === null, 'example bot passes without capacity');
 
 // Thousands of duels: determinism + invariants
-let duels = 0, ties = 0, invalidAtCost = 0, nobody = 0, draws = 0, margin1 = 0;
+let duels = 0, ties = 0, invalidAtCost = 0, rankedInvalid = 0, nobody = 0, draws = 0, margin1 = 0;
 for (let i = 0; i < BOTS.length; i++) for (let j = 0; j < BOTS.length; j++) {
   if (i === j) continue;
   for (let s = 1; s <= 120; s++) {
@@ -53,6 +54,7 @@ for (let i = 0; i < BOTS.length; i++) for (let j = 0; j < BOTS.length; j++) {
         if (e.winnerSeat) { const wb = e.winnerSeat === 'A' ? e.seatA.bid : e.seatB.bid; ok(e.profit === wb - e.cost && wb > e.cost && wb <= e.ceiling, 'winner profit/validity'); }
         if (e.reason === 'seat priority on tie') ties++;
         if (e.seatA.bidReason === 'invalid: at cost' || e.seatB.bidReason === 'invalid: at cost') invalidAtCost++;
+        if (e.seatA.bidReason.startsWith('invalid') || e.seatB.bidReason.startsWith('invalid')) rankedInvalid++;
         if (!e.winnerBot) nobody++;
         if (e.margin === 1) margin1++;
       }
@@ -64,9 +66,11 @@ for (let i = 0; i < BOTS.length; i++) for (let j = 0; j < BOTS.length; j++) {
 }
 
 // Leaderboard coherence + version comparison + export/import round-trip
-const lb = roundRobinLeaderboard(20);
+ok(rankedInvalid === 0 && invalidAtCost === 0, 'ranked invalid bids = 0 across 3600 duels (invalid proof lives in the exhibition demo)');
+const lb = roundRobinLeaderboard(25);
 ok(lb.table.every((r) => r.w + r.d + r.l === r.matches && r.pts === 3 * r.w + r.d), 'leaderboard W/D/L + points coherent');
 ok(lb.table.reduce((n, r) => n + r.w, 0) === lb.table.reduce((n, r) => n + r.l, 0), 'total wins = total losses');
+ok(lb.table.every((r) => r.invalid === 0), 'leaderboard invalid column = 0 for every bot');
 const cmp = compareVersions('taktik', ['undercut', 'vaultmargin', 'dicelock'], Array.from({ length: 12 }, (_, i) => 'version-' + (i + 1)));
 ok(cmp.changedOrders.length > 0 && cmp.delta === cmp.totalV2 - cmp.totalV1, 'version comparison has changed orders');
 const rt = importDuelLogJson(exportDuelLogJson(runDuel(botById('taktik'), botById('dicelock'), 'roundtrip')));
@@ -78,7 +82,7 @@ for (const a of BOTS) for (const b of BOTS) if (a.id !== b.id) {
   ok(m.consistent && m.decisive.length === 3, `margin audit consistent ${a.id} vs ${b.id}`);
 }
 
-console.log(JSON.stringify({ duels, checks, failures, ties, invalidAtCost, nobody, draws, margin1,
+console.log(JSON.stringify({ duels, checks, failures, ties, invalidAtCost, rankedInvalid, nobody, draws, margin1,
   leaderboard: lb.table.map((r) => `${r.name} ${r.w}/${r.d}/${r.l} pts${r.pts} avg${r.avgScore.toFixed(1)} orders${r.ordersWon} avgBid${r.avgBid.toFixed(1)} invalid${r.invalid} capLeft${r.avgCapLeft.toFixed(1)}`),
   version: `${cmp.v1Name} ${cmp.totalV1} vs ${cmp.v2Name} ${cmp.totalV2} delta ${cmp.delta} changed ${cmp.changedOrders.length}` }, null, 1));
 process.exit(failures ? 1 : 0);
