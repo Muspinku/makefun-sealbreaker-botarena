@@ -82,6 +82,68 @@ for (const a of BOTS) for (const b of BOTS) if (a.id !== b.id) {
   ok(m.consistent && m.decisive.length === 3, `margin audit consistent ${a.id} vs ${b.id}`);
 }
 
+// ---- audit test pack (P2-13): one command, every rule named ----
+// Bid-at-cost is invalid and loses to the only valid bid.
+{
+  const r = resolveOrder({ size: 2, ceiling: 20, cost: 6 }, 6, 9, 24, 24);
+  ok(!r.validA.valid && /at cost/.test(r.validA.reason) && r.winnerSeat === 'B' && r.profit === 3,
+    'bid at cost is invalid, only-valid bid wins');
+  const over = resolveOrder({ size: 2, ceiling: 20, cost: 6 }, 21, 9, 24, 24);
+  ok(!over.validA.valid && over.winnerSeat === 'B', 'bid above ceiling is invalid');
+  const frac = resolveOrder({ size: 2, ceiling: 20, cost: 6 }, 9.5, 9, 24, 24);
+  ok(!frac.validA.valid && frac.winnerSeat === 'B', 'non-integer bid is invalid');
+  const poor = resolveOrder({ size: 4, ceiling: 30, cost: 12 }, 14, 15, 3, 24);
+  ok(!poor.validA.valid && poor.winnerSeat === 'B', 'bid without capacity is invalid');
+}
+// Equal valid bids go to Seat A (fixed priority), profit = bid - cost.
+{
+  const r = resolveOrder({ size: 2, ceiling: 20, cost: 6 }, 10, 10, 24, 24);
+  ok(r.winnerSeat === 'A' && /seat priority/.test(r.reason) && r.profit === 4 && r.margin === 0,
+    'tie goes to Seat A with profit bid-cost');
+}
+// Seat swap, identical order sequence, capacity never negative, hash patokan.
+{
+  const log = runDuel(botById('taktik'), botById('dicelock'), 'SEAL-2');
+  ok(log.hash === '74788FD7B0B2FE78' && log.totals.taktik === 138 && log.totals.dicelock === 95,
+    'hash patokan TAKTIK vs DICELOCK SEAL-2 = 74788FD7B0B2FE78, 138-95');
+  ok(log.legs[0].seatA === 'taktik' && log.legs[1].seatA === 'dicelock' &&
+     log.legs[0].seatB === 'dicelock' && log.legs[1].seatB === 'taktik', 'seats swapped in leg 2');
+  const seq = (leg) => leg.events.map((e) => e.size + '/' + e.ceiling).join(',');
+  ok(seq(log.legs[0]) === seq(log.legs[1]), 'same 30 orders in both legs');
+  ok(flatEvents(log).every((e) => e.capAfter.capA >= 0 && e.capAfter.capB >= 0 &&
+     e.capAfter.capA <= START_CAPACITY && e.capAfter.capB <= START_CAPACITY), 'capacity never negative or above start');
+  ok(marginAudit(log).consistent === true, 'margin audit rebuilds the final gap exactly');
+}
+// A tampered log is rejected on import; the untouched log round-trips.
+{
+  const log = runDuel(botById('taktik'), botById('dicelock'), 'SEAL-2');
+  const tampered = JSON.parse(exportDuelLogJson(log));
+  tampered.totals.taktik += 50;
+  let rejected = false;
+  try { importDuelLogJson(JSON.stringify(tampered)); } catch (e) { rejected = /hash mismatch/i.test(e.message); }
+  ok(rejected, 'tampered duel log rejected by hash verification');
+  ok(importDuelLogJson(exportDuelLogJson(log)).hash === log.hash, 'untouched log imports with same hash');
+}
+// Leaderboard coherence at full size: W+D+L, points formula, invalid column.
+{
+  const lb = roundRobinLeaderboard(25);
+  ok(lb.duels === 750 && lb.table.every((r) => r.w + r.d + r.l === 250 && r.pts === 3 * r.w + r.d && r.invalid === 0),
+    'leaderboard 750 duels: W+D+L=250, PTS=3W+D, invalid=0');
+}
+// Bundle loads from file:// offline: classic scripts only, files exist, no network refs.
+{
+  const html = readFileSync(new URL('./game/index.html', import.meta.url), 'utf8');
+  const srcs = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  ok(srcs.length === 4 && !html.includes('type="module"'), 'index.html uses 4 classic scripts (file://-safe)');
+  ok(srcs.every((s) => { try { return readFileSync(new URL('./game/' + s, import.meta.url), 'utf8').length > 0; } catch { return false; } }),
+    'every script file exists beside index.html');
+  const app = readFileSync(new URL('./game/src/app.js', import.meta.url), 'utf8');
+  ok(!/https?:\/\//.test(html + app) && !/\bfetch\s*\(/.test(app), 'no network references: fully offline');
+  ok(app.includes('ArrowLeft') && app.includes('ArrowRight'), 'keyboard arrows step the replay');
+  ok(html.includes('prefers-reduced-motion') && html.includes(':focus-visible'), 'reduced-motion + visible focus styles present');
+  ok(app.includes('SEAL OPENED') && app.includes('TURNING POINT') && app.includes('HEAD-TO-HEAD MATRIX'),
+    'seal stamp, margin waterfall turning point, head-to-head matrix present');
+}
 console.log(JSON.stringify({ duels, checks, failures, ties, invalidAtCost, rankedInvalid, nobody, draws, margin1,
   leaderboard: lb.table.map((r) => `${r.name} ${r.w}/${r.d}/${r.l} pts${r.pts} avg${r.avgScore.toFixed(1)} orders${r.ordersWon} avgBid${r.avgBid.toFixed(1)} invalid${r.invalid} capLeft${r.avgCapLeft.toFixed(1)}`),
   version: `${cmp.v1Name} ${cmp.totalV1} vs ${cmp.v2Name} ${cmp.totalV2} delta ${cmp.delta} changed ${cmp.changedOrders.length}` }, null, 1));

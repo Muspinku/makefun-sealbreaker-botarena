@@ -4,87 +4,91 @@
 [![rank](https://make.fun/badge/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b/Muspinku/makefun-sealbreaker-botarena/rank.svg)](https://make.fun/bounty/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b)
 [![reward](https://make.fun/badge/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b/Muspinku/makefun-sealbreaker-botarena/reward.svg)](https://make.fun/bounty/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b)
 
-Every hidden bid opened, every loss replayed to the exact point.
+**Every hidden bid opened, every loss replayed to the exact point.** Two bots duel over
+30 delivery orders, then swap seats and replay the identical 30 orders — 60 orders,
+one seed, one hash. If you lost, SEALBREAKER shows you the exact order, the exact
+point, and the exact reason.
 
-A static browser app (no network, no build step) where autonomous bot
-strategies duel over sealed-bid delivery orders, with deterministic replays,
-a margin audit that rebuilds the final gap order by order, a round-robin
-leaderboard and a bot version comparison.
+![SEALBREAKER arena — TAKTIK vs DICELOCK, seed SEAL-2, hash 74788FD7B0B2FE78, final 138–95](screenshots/1-arena.jpg)
+
+## Open it in 30 seconds
+
+No build, no server, no network. Open **`game/index.html`** in any browser
+(double-click works — classic scripts, `file://`-safe), then press the big yellow
+**▶ Play**. The default duel (TAKTIK vs DICELOCK, seed `SEAL-2`) is already loaded:
+both opened bids, the order winner, remaining capacity, running score, the
+seat-swapped leg, and the final banner are readable in one glance.
+
+Prefer a local server? `cd game && python3 -m http.server 8080`, then open
+`http://localhost:8080`.
 
 ## The duel
 
-- 30 delivery orders per leg; each order needs 1–5 capacity units and pays at
-  most a ceiling of 8–28 points.
-- Each bot starts each leg with 24 capacity. Cost is 3 points per unit.
-- On every order both bots see the order size, the ceiling and their own
-  remaining capacity, then submit one hidden integer bid or pass.
-- A bid is valid only if it is **above cost** (3 × size), at or below the
-  ceiling, and the bot has enough capacity. Bidding exactly at cost is invalid.
-- The lowest valid bid wins; on equal bids **Seat A** (fixed, shown on screen)
-  has priority. The winner spends the capacity and earns bid − cost.
-- The same 30 orders are played twice with the seats swapped (capacity resets
-  to 24). Higher total wins the duel; equal totals are a draw. An order with
-  no valid bid goes to nobody.
+- Each order has a delivery **size** (1–5 units), a **ceiling**, and a **cost** of
+  3 per unit. Both bots submit a **sealed bid**; then both seals open.
+- A bid is valid only if it is an integer **above cost** (bidding at cost is
+  invalid), at or below the ceiling, and the bot still has capacity for the size.
+  Passing (`null`) is always legal.
+- The **lowest valid bid wins**; profit = bid − cost; the winner spends capacity
+  equal to the size. Equal bids go to **Seat A** (fixed tie priority).
+- Capacity is 24 per leg and resets between legs. Leg 2 swaps the seats over the
+  identical order sequence, so seat advantage is measured, not hidden.
 
-## Open the app
+## What you can do — brief checklist
 
-Open `game/index.html` directly — no server, no build step. The four
-classic scripts in `game/src/` load in order from `file://` in any desktop
-browser.
+| Brief requirement | Where it lives |
+| --- | --- |
+| Live arena, readable in 10 seconds | **Arena live** — default duel loaded, Play is the biggest button, both bids + winner + capacity + running score + leg/seat-swap + final banner in one view |
+| Replay any order, why it was won/lost | **Replay** — scrub all 60 orders (slider, timeline, ←/→ keys), headline + detail per order, audit trail around it |
+| Margin audit | **Replay** — waterfall of the cumulative gap order by order, turning point marked (`order #X, gap Y`), biggest swings, audit rebuilds the final gap exactly |
+| Leaderboard | **Leaderboard** — round-robin, both seat orders, 25 seeds = 750 duels; W/D/L, points 3/1, average score, invalid column, stated tie-break |
+| Head-to-head | **Leaderboard** — 6×6 W-D-L matrix over 50 duels per pair; click any cell to replay that pair |
+| Version comparison | **Version X vs Y** — pick any two bots/versions, same 3 opponents, same 12 seeds, score delta + per-opponent table; click a changed order to jump into its replay |
+| Add your own bot | **Developer** — paste a bid function, it is validated in two test duels (zero invalid bids, deterministic) or rejected with the exact failing order; then it is selectable in the Arena |
+| Export / import duel log | **Developer** — JSON export; import recomputes the hash and rejects a tampered log with a clear message |
+| Bot identity | Every bot card: one-line strategy, risk profile, signature move; the **SEAL OPENED** stamp lands when bids open |
+| Determinism | Same seed = same orders, same log, same hash — arena and replay show the identical seed + hash |
+| Accessibility | Arrow-key stepping, visible focus, high-contrast small text, `prefers-reduced-motion` respected |
 
-Screens: **Arena live** (choose bots + seed, play/pause/step, both bids
-opened, winner + reason, capacity and running score), **Replay** (step any
-seed order by order with a why-won/lost panel, seed + log hash in large type),
-**Leaderboard** (round-robin, both seat orders, W/D/L, 3/1 league points,
-average score), **Version X vs Y** (v1 vs v2 against the same three opponents
-on the same seeds, delta + every order whose result changed), **Developer**
-(bot interface, example bot, JSON log export/import with hash verification).
-
-State is in the URL hash, e.g.
-`#screen=replay&a=taktik&b=vaultmargin&seed=SEAL-7&step=41`, so any duel
-moment is a shareable, reproducible link.
+Screenshots: [arena](screenshots/1-arena.jpg) · [replay](screenshots/2-replay.jpg) ·
+[leaderboard](screenshots/3-leaderboard.jpg) · [version comparison](screenshots/4-version.jpg)
+— all real renders of this app, seed and hash readable in the first two.
 
 ## Determinism
 
-Same seed + same two bots = exactly the same duel log, every time. The engine
-(`game/src/duel-engine.js`) is pure: a seeded PRNG generates the orders and a
-hash of the full log is shown on the Arena and Replay screens. Export a log as
-JSON on the Developer screen and import it back — the hash is recomputed and a
-tampered log is rejected.
+Orders come from a seeded PRNG; bots see only the visible state
+`{orderIndex, ordersLeft, size, ceiling, cost, capacity, leg, seat}`.
+The default duel is the patokan: **TAKTIK vs DICELOCK, seed `SEAL-2`,
+hash `74788FD7B0B2FE78`, final 138–95** — in the arena, in the replay, and in the
+test suite. Re-run it anywhere; if the hash differs, something changed.
 
 ## Bot interface — add a bot in 30 seconds
-
-A bot is one factory returning one bid function:
 
 ```js
 const myBot = { create: () => (s) =>
   s.capacity >= s.size && s.ceiling > s.cost
     ? Math.min(s.ceiling, s.cost + 2)   // bid above cost, at most ceiling
-    : null };      // pass
+    : null };                            // pass
 ```
 
-`create(seed, seat, leg)` returns `bid(visibleState)`; visible state is
-`{orderIndex, ordersLeft, size, ceiling, cost, capacity, leg, seat}`. Return
-an integer bid or `null` to pass. Register the bot in the `BOTS` list in
-`game/src/bot-interface-and-bots.js` and it appears in every screen. Bots must
-be deterministic: seed any randomness from the `seed` argument (see DICELOCK).
+Paste that (or any `(s) => bid|null` function) into the **Developer** page, name
+it, and press **Add bot + validate**. Valid bots appear in every bot selector;
+invalid or non-deterministic bots are rejected with the exact order and reason.
+Seed any randomness from the `create(seed, seat, leg)` argument, like DICELOCK does.
 
-Built-in bots: UNDERCUT (low-bid volume), VAULTMARGIN (margin keeper), TAKTIK
-(adapts to capacity vs orders left), DICELOCK (seeded-random uniform valid
-bid from cost+1 to ceiling — the dice never bid at cost), CEILINGSNIPER (ceiling−1 on small rich orders only),
-HOARDGUARD (capacity conservative).
+## Verify — one command
 
-## Verify
+```sh
+node sim-verify.mjs
+```
 
-The duel rules and determinism were simulation-tested over 3,600 duels
-(`sim-verify.mjs`: every ordered bot pair × 120 seeds, each run twice):
-same-seed logs and hashes identical, bid-at-cost/below-cost/above-ceiling
-invalid (proven in the Developer screen's labelled exhibition demo, not in
-ranked play), ranked invalid bids = 0 asserted, tie goes to Seat A, capacity
-never negative, seat swap and totals checked from the event log — failures 0.
-The Leaderboard screen runs the full round-robin live: 15 pairs × 2 seat
-orders × 25 seeds = 750 duels, 250 per bot. `main.ts` (Node 22) copies
-`game/` and `screenshots/` to `/output` and writes `dossier.json`:
+Runs **3,600 duels** (every ordered pair × 120 seeds, each run twice) plus named
+rule tests: bid-at-cost invalid, tie to Seat A, seat swap, capacity never
+negative, tampered-log hash rejection, leaderboard coherence, and the offline
+`file://` bundle check. Expected result: **`"duels": 3600, "failures": 0`**.
+
+The entry hand-in is also one command from a clean checkout — it writes
+`game/`, `screenshots/`, and `dossier.json` to the output directory, no manual steps:
 
 ```sh
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
@@ -92,4 +96,4 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 ## License
 
-MIT — see `LICENSE`. SPDX-License-Identifier: MIT
+MIT — see [LICENSE](LICENSE).
