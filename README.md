@@ -92,4 +92,4 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 ## License
 
-MIT — see `LICENSE`.
+MIT — see `LICENSE`. SPDX-License-Identifier: MIT
