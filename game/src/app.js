@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const { runDuel, resolveOrder, flatEvents, runningTotals, whyWonLost, marginAudit, BOTS, botById, botVersion, EXAMPLE_BOT_CODE, roundRobinLeaderboard, exportDuelLogJson, importDuelLogJson } = window.SEALBREAKER;
+const { runDuel, resolveOrder, flatEvents, runningTotals, whyWonLost, marginAudit, generateOrders, hashSeed, BOTS, botById, botVersion, EXAMPLE_BOT_CODE, roundRobinLeaderboard, exportDuelLogJson, importDuelLogJson } = window.SEALBREAKER;
 // SEALBREAKER screens: arena live duel, replay, leaderboard, version comparison, developer.
 // One default duel everywhere (TAKTIK vs DICELOCK, seed SEAL-2) so the arena and
 // replay screenshots show the same seed and the same hash — the determinism proof.
@@ -229,7 +229,7 @@ function timeline(log, cur) {
       const cls = e.winnerBot === log.botA ? 'wA' : e.winnerBot === log.botB ? 'wB' : 'none';
       return `<button data-step="${flat}" class="${cls} ${flat === cur ? 'cur' : ''}" title="Leg ${e.leg} order ${e.index + 1}: ${e.winnerBot ? nameOf(e.winnerBot) + ' +' + e.profit : 'nobody'} (${esc(e.reason)})" aria-label="Go to leg ${e.leg} order ${e.index + 1}">${e.index + 1}</button>`;
     };
-    return `<div class="leglabel">LEG ${leg} — ${esc(seatAName)} in Seat A (tie priority) · capacity reset to 24 · leg score ${legScore[log.botA] || 0}–${legScore[log.botB] || 0}</div><div class="timeline">${legEvents.map(k).join('')}</div>`;
+    return `<div class="leglabel">LEG ${leg} — ${esc(seatAName)} Seat A (tie priority) · score: ${esc(nameOf(log.botA))} ${legScore[log.botA] || 0} — ${legScore[log.botB] || 0} ${esc(nameOf(log.botB))}</div><div class="timeline">${legEvents.map(k).join('')}</div>`;
   };
   return row(1) + row(2);
 }
@@ -242,7 +242,7 @@ function auditLine(e) {
 }
 function auditList(log, cur, count, around) {
   const events = flatEvents(log);
-  const from = around ? Math.max(0, Math.min(cur - 2, 60 - count)) : Math.max(0, cur - count + 1);
+  const from = around ? Math.max(0, Math.min(cur - Math.floor(count / 2), 60 - count)) : Math.max(0, cur - count + 1);
   return events.slice(from, from + count).map((e, i) =>
     `<div class="${from + i === cur ? 'auditcur' : ''}">${auditLine(e)}</div>`).join('');
 }
@@ -290,12 +290,12 @@ function waterfall(log, cur) {
   if (turn < 0) { let best = -1; events.forEach((e, i) => { if (e.profit > best) { best = e.profit; turn = i; } }); }
   const max = Math.max(10, ...gaps.map(Math.abs));
   const bars = gaps.map((g, i) => {
-    const h = Math.max(4, Math.round(Math.abs(g) / max * 46));
+    const h = Math.max(5, Math.round(Math.abs(g) / max * 84));
     const cls = g > 0 ? 'wfA' : g < 0 ? 'wfB' : 'wf0';
     return `<button data-step="${i}" class="wfbar ${cls} ${i === turn ? 'wfturn' : ''} ${i === cur ? 'wfcur' : ''}" style="height:${h}px" title="Order ${i + 1} (leg ${events[i].leg} #${events[i].index + 1}): gap ${g >= 0 ? '+' : ''}${g} for ${esc(nameOf(log.botA))}" aria-label="Waterfall order ${i + 1}, gap ${g}"></button>`;
   }).join('');
   const te = events[turn];
-  return { html: `<div class="waterfall" role="img" aria-label="Margin waterfall: cumulative score gap after each of the 60 orders">${bars}</div><div class="wflegend"><span><i class="sw wfA"></i>${esc(nameOf(log.botA))} ahead (gap +)</span><span><i class="sw wfB"></i>${esc(nameOf(log.botB))} ahead (gap \u2212)</span><span><i class="sw turnsw"></i>turning point</span><span><i class="sw cursel"></i>selected order</span></div><div class="wfaxis"><span>y: cumulative gap (pts)</span><span>x: order 1 \u2192 60 \u00b7 leg 1 #1\u201330 \u2192 leg 2 #1\u201330</span></div>
+  return { html: `<div class="wfwrap"><div class="wfy" aria-hidden="true"><span>+${max}</span><span>+${Math.round(max / 2)}</span><span>0</span></div><div class="waterfall" role="img" aria-label="Margin waterfall: cumulative score gap after each of the 60 orders, bar height is the absolute gap, colour shows who is ahead">${bars}<div class="wfdivider" aria-hidden="true"></div></div></div><div class="wflegend"><span><i class="sw wfA"></i>${esc(nameOf(log.botA))} ahead (gap +)</span><span><i class="sw wfB"></i>${esc(nameOf(log.botB))} ahead (gap \u2212)</span><span><i class="sw turnsw"></i>turning point (green outline)</span><span><i class="sw cursel"></i>selected order (white outline)</span></div><div class="wfaxis"><span>y: |gap| pts, colour = leader</span><span>x: orders 1–30 leg 1 ┊ dashed = leg boundary ┊ 31–60 leg 2</span></div>
     <div class="turnlabel">▲ TURNING POINT — order #${turn + 1} (leg ${te.leg} #${te.index + 1}): ${te.winnerBot ? esc(nameOf(te.winnerBot)) + ' +' + te.profit : 'nobody'} · gap ${gaps[turn] >= 0 ? '+' : ''}${gaps[turn]} (${esc(nameOf(log.botA))} ${gaps[turn] >= 0 ? 'ahead' : 'behind'}) — click any bar to replay that order.</div>`, turn };
 }
 
@@ -305,6 +305,10 @@ function renderReplay() {
   const headline = (e.winnerBot && e.reason === 'lower valid bid') ? `${nameOf(e.winnerBot)} — bid margin ${Math.abs(e.seatA.bid - e.seatB.bid)} · profit +${e.profit}` : why.headline;
   const m = marginAudit(log); const wf = waterfall(log, state.step);
   const decisive = m.decisive.map((d) => `leg ${d.leg} order ${d.index + 1} (${d.swing >= 0 ? '+' : ''}${d.swing}, ${esc(d.reason)})`).join(' · ');
+  const events = flatEvents(log);
+  const legWon = (leg) => { const ev = events.filter((x) => x.leg === leg);
+    return `${esc(nameOf(log.botA))} won ${ev.filter((x) => x.winnerBot === log.botA).length} orders · ${esc(nameOf(log.botB))} won ${ev.filter((x) => x.winnerBot === log.botB).length} · nobody ${ev.filter((x) => !x.winnerBot).length}`; };
+  const legScores = log.legs.map((l, i) => `leg ${i + 1} ${l.seatA === log.botA ? l.scoreA : l.scoreB}–${l.seatA === log.botA ? l.scoreB : l.scoreA}`).join(', ');
   $app.innerHTML = `
   <h1 class="screen">REPLAY — <span>why this order was won or lost</span></h1>
   <div class="bigseed">SEED ${esc(log.seed)} · HASH ${esc(log.hash)}</div>
@@ -317,14 +321,19 @@ function renderReplay() {
       <div class="why">${esc(headline)}</div>
       <div class="whydetail">${esc(why.detail)}</div>
       <p class="whydetail small2">Bids opened: <b>${esc(nameOf(e.seatA.bot))} (Seat A★) ${e.seatA.bid ?? 'pass'}</b> vs <b>${esc(nameOf(e.seatB.bot))} (Seat B) ${e.seatB.bid ?? 'pass'}</b> · reason: <b>${esc(e.reason)}</b><br>
-      Score so far after this order (both legs): <b>${esc(nameOf(log.botA))} ${totals.a} — ${totals.b} ${esc(nameOf(log.botB))}</b> · capacity left ${e.capAfter.capA} / ${e.capAfter.capB}<br>
-      Final after all 60 orders: <b>${log.totals[log.botA]} — ${log.totals[log.botB]}</b> · ${finalLine(log)} · leg scores ${log.legs.map((l) => (l.seatA === log.botA ? l.scoreA : l.scoreB) + '–' + (l.seatA === log.botA ? l.scoreB : l.scoreA)).join(' then seats swapped ')}</p>
+      Score so far after this order (both legs): <b>${esc(nameOf(log.botA))} ${totals.a} — ${totals.b} ${esc(nameOf(log.botB))}</b><br>
+      Capacity left after this order: <b>${esc(nameOf(e.seatA.bot))} (Seat A) ${e.capAfter.capA}/24</b> · <b>${esc(nameOf(e.seatB.bot))} (Seat B) ${e.capAfter.capB}/24</b><br>
+      Final: <b>${finalLine(log)}</b> (${legScores}, seats swapped in leg 2).</p>
     </section>
     <section class="panel"><h3>SCRUB ALL 60 ORDERS — BOTH LEGS, SEATS SWAPPED</h3>${timeline(log, state.step)}
-      <p class="small">Re-run this seed anywhere: the log and hash above must match exactly. That is the determinism proof.</p></section>
+      <div class="tilelegend"><span><i class="sw swA"></i>${esc(nameOf(log.botA))} won the order</span><span><i class="sw swB"></i>${esc(nameOf(log.botB))} won the order</span><span><i class="sw swNone"></i>nobody won</span><span><i class="sw swCur"></i>white outline = selected order</span></div>
+      <div class="legsummary">Leg 1 orders: ${legWon(1)}.<br>Leg 2 orders: ${legWon(2)}.<br>
+      Same 30 orders in both legs, seats swapped, capacity reset to 24 — re-run this seed anywhere and the log + hash above must match exactly. That is the determinism proof.</div></section>
   </div>
   <div class="bottom">
-    <section class="panel"><h3>ORDERS AROUND THIS ONE — AUDIT TRAIL</h3><div class="audit">${auditList(log, state.step, 6, true)}</div></section>
+    <section class="panel"><h3>ORDERS AROUND THIS ONE — AUDIT TRAIL (SELECTED ROW HIGHLIGHTED)</h3><div class="audit">${auditList(log, state.step, 11, true)}</div>
+      <div class="auditnote"><b>Code (selected row):</b> L${e.leg}#${e.index + 1} = leg ${e.leg}, order ${e.index + 1} · s${e.size} = size ${e.size} · c${e.ceiling} = ceiling ${e.ceiling} · bid pair <b>${e.seatA.bid ?? 'pass'}/${e.seatB.bid ?? 'pass'}</b> = <b>Seat A bid first / Seat B bid second</b> · → winner +profit · reason in italics.<br>
+      Seats: leg 1 Seat A = ${esc(nameOf(log.botA))}, Seat B = ${esc(nameOf(log.botB))}; leg 2 swapped — Seat A = ${esc(nameOf(log.botB))}, Seat B = ${esc(nameOf(log.botA))}. Seat A wins equal bids.<br>Profit = winning bid − cost (cost = size × 3); the loser keeps its capacity; pass / invalid bids score 0.</div></section>
     <section class="panel"><h3>MARGIN AUDIT — WATERFALL OF THE GAP, ORDER BY ORDER</h3>${wf.html}
       <div class="audit">Final gap: <b>${esc(nameOf(log.winner === 'draw' ? log.botA : log.winner))} by ${Math.abs(m.gap)}</b> · ${m.onePoint} orders settled by exactly 1 point · ${m.ties} seat-priority ties.<br>
       Biggest swings: ${decisive}.<br>Every swing summed order-by-order rebuilds the gap exactly: <b>audit consistent</b>.</div></section>
@@ -356,22 +365,31 @@ function renderLeaderboard() {
   const drawn = table.reduce((s, r) => s + r.d, 0) / 2;
   const rows = table.map((r, i) => `<tr class="${i === 0 ? 'top' : ''}"><td>${i + 1}</td><td class="${i === 0 ? 'amber' : ''}">${esc(r.name)}</td>
     <td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.pts}</td><td>${r.avgScore.toFixed(1)}</td><td>${r.ordersWon}</td><td><b>${r.invalid}</b></td>
-    <td class="small">${esc(r.character)}<br><b>${esc(identityOf(r.id).risk)}</b> · ${esc(identityOf(r.id).signature)}</td></tr>`).join('');
-  const head = BOTS.map((b) => `<th>${esc(b.name.slice(0, 4))}</th>`).join('');
-  const mrows = BOTS.map((a) => `<tr><td class="mname">${esc(a.name)}</td>${BOTS.map((b) => {
+    <td class="identitycell">${esc(r.character)}<br><b>${esc(identityOf(r.id).risk)}</b> · ${esc(identityOf(r.id).signature)}</td></tr>`).join('');
+  // Matrix axes follow the league ranking 1-6 (champion first row and column),
+  // headers carry the full name (split over two lines), never a 4-letter code.
+  const splitName = { hoardguard: 'HOARD<br>GUARD', vaultmargin: 'VAULT<br>MARGIN', taktik: 'TAKTIK', ceilingsniper: 'CEILING<br>SNIPER', undercut: 'UNDER<br>CUT', dicelock: 'DICE<br>LOCK' };
+  const head = table.map((b, i) => `<th>#${i + 1}<br>${splitName[b.id] || esc(b.name)}</th>`).join('');
+  const mrows = table.map((a, i) => `<tr><td class="mname">#${i + 1} ${esc(a.name)}</td>${table.map((b) => {
     if (a.id === b.id) return '<td class="mdiag">—</td>';
     const c = matrix[a.id + '>' + b.id];
     return `<td><button class="mcell ${c.w > c.l ? 'mwin' : c.w < c.l ? 'mlose' : ''}" data-pair="${a.id}|${b.id}" title="${esc(a.name)} vs ${esc(b.name)}: ${c.w}W ${c.d}D ${c.l}L over 50 duels — click to replay this pair">${c.w}-${c.d}-${c.l}</button></td>`;
   }).join('')}</tr>`).join('');
+  const maxAvg = [...table].sort((x, y) => y.avgScore - x.avgScore)[0];
+  const avgNote = maxAvg.id === table[0].id
+    ? `<b>Why the champion leads:</b> ${esc(table[0].name)} has both the most league points (${table[0].pts}) and the highest average score (${table[0].avgScore.toFixed(1)}). League points decide the ranking (3 per duel win, 1 per draw); average score is only the third tie-break.`
+    : `<b>Why is champion ${esc(table[0].name)}'s average (${table[0].avgScore.toFixed(1)}) not the highest? ${esc(maxAvg.name)} averages ${maxAvg.avgScore.toFixed(1)}.</b> Because the ranking is decided by <b>league points</b> — 3 points per duel <b>won</b>, 1 per draw — and average score is only the third tie-break. ${esc(table[0].name)} won ${table[0].w} duels (${table[0].pts} pts) against ${esc(maxAvg.name)}'s ${maxAvg.w} wins (${maxAvg.pts} pts): ${esc(maxAvg.name)} scores heavily even in duels it loses, lifting its average — but wins are what league points count.`;
   $app.innerHTML = `
   <h1 class="screen">LEADERBOARD — <span>round-robin, both seat orders</span></h1>
   <p class="foot" style="margin-top:0">Every pair duels in <b>both seat orders</b> on <b>25 seeds</b> (league-1…league-25) = <b>${duels} duels</b>, 250 per bot. League points: <b>3 win · 1 draw</b>. Same seeds for everyone — rerun it, same table.<br>
   <b>Tie-break:</b> league points → wins → average score → bot name.</p>
   <table aria-label="Leaderboard"><thead><tr><th>#</th><th>BOT</th><th>W</th><th>D</th><th>L</th><th>PTS</th><th>AVG SCORE</th><th>ORDERS WON</th><th>INVALID</th><th>IDENTITY — STRATEGY · RISK · SIGNATURE</th></tr></thead>
   <tbody>${rows}</tbody></table>
-  <div class="grid2" style="margin-top:10px">
-    <section class="panel"><h3>HEAD-TO-HEAD MATRIX — W-D-L OVER 50 DUELS · CLICK A CELL TO REPLAY THE PAIR</h3>
-      <table class="matrix" aria-label="Head-to-head matrix"><thead><tr><th></th>${head}</tr></thead><tbody>${mrows}</tbody></table></section>
+  <div class="avgnote">${avgNote}</div>
+  <div class="grid2 lbgrid" style="margin-top:10px">
+    <section class="panel"><h3>HEAD-TO-HEAD MATRIX — RANKING ORDER #1–#6 · W-D-L / 50 DUELS · CLICK TO REPLAY</h3>
+      <table class="matrix" aria-label="Head-to-head matrix, rows and columns in ranking order"><thead><tr><th>row \ col</th>${head}</tr></thead><tbody>${mrows}</tbody></table>
+      <div class="matrixlegend"><span><i class="sw mwin"></i>green = row won more vs column</span><span><i class="sw mlose"></i>red = row won fewer</span><span>— = same bot</span></div></section>
     <section class="panel"><h3>PROOF, NOT PROMISES</h3>
       <div class="statgrid">
         <div><b>${duels}</b><span>duels played · 15 pairs × 2 seat orders × 25 seeds</span></div>
@@ -379,7 +397,7 @@ function renderLeaderboard() {
         <div><b>${drawn}</b><span>drawn duels · equal totals score 1 league point each</span></div>
         <div class="simok"><b>3,600 duels · failures 0</b><span>sim-verify.mjs · ordered pairs × 120 seeds, run twice · tie/invalid/capacity covered</span></div>
       </div>
-      <p class="small">Coherence: W+D+L = 250 · PTS = 3W + D · wins ${totW} = losses ${totL}. <b>Invalid = 0 for every bot, DICELOCK included</b> — seeded dice bid valid or pass, never at cost.</p></section>
+      <div class="coherence"><b>Coherence check:</b> every bot W+D+L = 250 duels · PTS = 3×W + D · total wins ${totW} = total losses ${totL} · ${drawn} drawn duels. <b>Invalid = 0 for every bot, DICELOCK included</b> — seeded dice bid valid or pass, never at cost.</div></section>
   </div>
   <div class="champstrip">
     <div><span>CHAMPION</span><b>${esc(table[0].name)} · ${table[0].pts} pts</b><small>${table[0].w}W ${table[0].d}D ${table[0].l}L — capacity discipline beats volume</small></div>
@@ -406,9 +424,11 @@ function compareXY(vx, vy) {
   const exclude = new Set([vx.split(':')[0], vy.split(':')[0]]);
   const opponents = BOTS.filter((b) => !exclude.has(b.id)).slice(0, 3);
   const seeds = Array.from({ length: 12 }, (_, i) => 'version-' + (i + 1));
-  const outcome = (e, id) => e.winnerBot === id ? 'won +' + e.profit : e.winnerBot ? 'lost (' + nameOf(e.winnerBot) + ' +' + e.profit + ')' : 'nobody';
+  const outcome = (e, id) => e.winnerBot === id ? 'won +' + e.profit : e.winnerBot ? 'lost (opp +' + e.profit + ')' : 'nobody';
+  const signed = (e, id) => e.winnerBot === id ? e.profit : e.winnerBot ? -e.profit : 0;
   let totalX = 0, totalY = 0; const recX = { w: 0, d: 0, l: 0 }, recY = { w: 0, d: 0, l: 0 };
   const perOpponent = [], changed = [], perSeed = {};
+  let identicalDuels = 0;
   for (const opp of opponents) {
     let sx = 0, sy = 0;
     for (const seed of seeds) {
@@ -417,28 +437,55 @@ function compareXY(vx, vy) {
       recX[lx.winner === X.id ? 'w' : lx.winner === 'draw' ? 'd' : 'l']++;
       recY[ly.winner === Y.id ? 'w' : ly.winner === 'draw' ? 'd' : 'l']++;
       const ex = flatEvents(lx), ey = flatEvents(ly);
+      if (ex.map((e) => e.size + '/' + e.ceiling).join(',') === ey.map((e) => e.size + '/' + e.ceiling).join(',')) identicalDuels++;
       ex.forEach((e, i) => {
         const ox = outcome(e, X.id), oy = outcome(ey[i], Y.id);
-        if (ox !== oy) changed.push({ opp: opp.id, seed, flat: i, leg: e.leg, index: e.index, size: e.size, ceiling: e.ceiling, ox, oy });
+        if (ox !== oy) changed.push({ opp: opp.id, seed, flat: i, leg: e.leg, index: e.index, size: e.size, ceiling: e.ceiling, ox, oy, swing: signed(ey[i], Y.id) - signed(e, X.id) });
       });
     }
     totalX += sx; totalY += sy;
     perOpponent.push({ opponent: opp.name, x: sx, y: sy, delta: sy - sx });
   }
+  // Representative sample, not a highlight reel: anchors force in an order where
+  // Y is WORSE than X, the last seed, and both legs; the rest rotate opponent,
+  // seed and leg so all three opponents and seeds up to version-12 appear.
   const mixed = [];
-  for (let i = 0; mixed.length < 8 && i < seeds.length * opponents.length; i++) {
-    const c = changed.find((x) => x.seed === seeds[i % seeds.length] && x.opp === opponents[i % opponents.length].id && !mixed.includes(x))
-      || changed.find((x) => x.seed === seeds[i % seeds.length] && !mixed.includes(x));
-    if (c) mixed.push(c);
+  const quotas = opponents.map((_, i) => Math.floor(14 / opponents.length) + (i < 14 % opponents.length ? 1 : 0));
+  opponents.forEach((opp, oi) => {
+    const mine = changed.filter((c) => c.opp === opp.id);
+    for (let k = 0; k < quotas[oi] && mine.length; k++) {
+      const c = mine[Math.min(mine.length - 1, Math.floor((k + 0.5) * mine.length / quotas[oi]))];
+      if (!mixed.includes(c)) mixed.push(c);
+    }
+  });
+  const forceIn = (pred) => { if (!mixed.some(pred)) { const c = changed.find((x) => pred(x) && !mixed.includes(x)); if (c) mixed[mixed.length - 1] = c; } };
+  forceIn((c) => c.swing < 0 && c.leg === 2);
+  forceIn((c) => c.seed === seeds[seeds.length - 1]);
+  forceIn((c) => c.leg === 1); forceIn((c) => c.leg === 2);
+  // At least 3 of the 14 sampled rows must show Y worse than X (136 of all 608
+  // changed orders swing toward X) so the sample is not a highlight reel.
+  for (let guard = 0; mixed.filter((c) => c.swing < 0).length < 3 && guard < 10; guard++) {
+    const c = changed.find((x) => x.swing < 0 && !mixed.includes(x) && !mixed.some((m) => m.opp === x.opp && m.swing < 0))
+      || changed.find((x) => x.swing < 0 && !mixed.includes(x));
+    if (!c) break;
+    const idx = mixed.map((m, i) => [m, i]).filter(([m]) => m.swing >= 0 && m.seed !== seeds[seeds.length - 1]).pop()[1];
+    mixed[idx] = c;
   }
-  return (versionCache[key] = { X, Y, opponents, totalX, totalY, delta: totalY - totalX, recX, recY, perOpponent, perSeed, seeds, changed, mixed, duels: opponents.length * seeds.length });
+  mixed.sort((a, b) => seeds.indexOf(a.seed) - seeds.indexOf(b.seed) || a.leg - b.leg || a.index - b.index);
+  const taskHash = (seed) => hashSeed(JSON.stringify(generateOrders(seed))).toString(16).toUpperCase().padStart(8, '0');
+  return (versionCache[key] = { X, Y, opponents, totalX, totalY, delta: totalY - totalX, recX, recY, perOpponent, perSeed, seeds, changed, mixed, duels: opponents.length * seeds.length,
+    identicalDuels, taskHashFirst: taskHash(seeds[0]), taskHashLast: taskHash(seeds[seeds.length - 1]),
+    better: changed.filter((c) => c.swing > 0).length, worse: changed.filter((c) => c.swing < 0).length,
+    leg1Changed: changed.filter((c) => c.leg === 1).length, leg2Changed: changed.filter((c) => c.leg === 2).length });
 }
 function renderVersion() {
   const c = compareXY(state.vx, state.vy);
   const rec = (r) => `${r.w}W ${r.d}D ${r.l}L`;
   const oppRows = c.perOpponent.map((o) => `<tr><td>${esc(o.opponent)}</td><td>${o.x}</td><td>${o.y}</td><td class="${o.delta >= 0 ? 'pos' : 'neg2'}">${o.delta >= 0 ? '+' : ''}${o.delta}</td></tr>`).join('');
-  const seedRows = c.seeds.map((sd) => { const d = c.perSeed[sd] || 0; return `<span class="seedchip">${esc(sd.replace('version-', 'v'))} <b class="${d >= 0 ? 'pos' : 'neg2'}">${d >= 0 ? '+' : ''}${d}</b></span>`; }).join('');
-  const changedRows = c.mixed.map((x) => `<button class="changedrow" data-changed="${x.opp}|${x.seed}|${x.flat}" title="Replay ${esc(versionLabel(state.vy))} vs ${esc(nameOf(x.opp))}, seed ${x.seed}, order ${x.flat + 1}">vs <b class="opp">${esc(nameOf(x.opp))}</b> ${x.seed} L${x.leg}#${x.index + 1} s${x.size} c${x.ceiling}: X ${esc(x.ox)} → Y <b class="out">${esc(x.oy)}</b> <span class="replaygo">▸ replay</span></button>`).join('');
+  const seedRows = c.seeds.map((sd) => { const d = c.perSeed[sd] || 0; return `<span class="seedchip">seed ${esc(sd.replace('version-', ''))} <b class="${d >= 0 ? 'pos' : 'neg2'}">${d >= 0 ? '+' : ''}${d}</b></span>`; }).join('');
+  const changedRows = c.mixed.map((x) => `<button class="changedrow" data-changed="${x.opp}|${x.seed}|${x.flat}" title="Replay ${esc(versionLabel(state.vy))} vs ${esc(nameOf(x.opp))}, seed ${x.seed}, order ${x.flat + 1}">${esc(nameOf(x.opp))} seed-${esc(x.seed.replace('version-', ''))} L${x.leg}#${x.index + 1} s${x.size} c${x.ceiling} · X ${esc(x.ox)} → Y ${esc(x.oy)} · <b class="${x.swing >= 0 ? 'better' : 'worse'}">swing ${x.swing >= 0 ? '+' : '−'}${Math.abs(x.swing)}</b> <span class="replaygo">▸ replay</span></button>`).join('');
+  const v2note = { taktik: 'TAKTIK v2 raises its margin target at every scarcity level.', undercut: 'UNDERCUT v2 charges more for big orders.', vaultmargin: 'VAULTMARGIN v2 enters thinner orders and bids to win.', dicelock: 'DICELOCK v2 halves its pass rate 12%→6% (still never at cost).', ceilingsniper: 'CEILINGSNIPER v2 widens its target window.', hoardguard: 'HOARDGUARD v2 spends a little capacity.' };
+  const sameBase = state.vx.split(':')[0] === state.vy.split(':')[0] ? state.vx.split(':')[0] : null;
   $app.innerHTML = `
   <h1 class="screen">VERSION COMPARISON — <span>${esc(versionLabel(state.vx))} vs ${esc(versionLabel(state.vy))}, identical tasks</span></h1>
   <div class="controls">
@@ -451,20 +498,18 @@ function renderVersion() {
       <h3>TOTAL SCORE DELTA (Y − X)</h3>
       <div class="delta ${c.delta < 0 ? 'neg' : ''}">${c.delta >= 0 ? '+' : ''}${c.delta}</div>
       <div class="whydetail">X ${esc(versionLabel(state.vx))} <b>${c.totalX} pts</b> (${rec(c.recX)})<br>Y ${esc(versionLabel(state.vy))} <b>${c.totalY} pts</b> (${rec(c.recY)})</div>
-      <table aria-label="Per-opponent scores"><thead><tr><th>OPPONENT</th><th>X</th><th>Y</th><th>DELTA</th></tr></thead><tbody>${oppRows}</tbody></table>
-      <div class="seeddelta"><h3>DELTA PER SEED (Y \u2212 X, 3 OPPONENTS)</h3><div class="seedgrid">${seedRows}</div></div>
+      <table aria-label="Per-opponent scores"><thead><tr><th>OPPONENT (IDENTICAL BOT IN BOTH RUNS)</th><th>X</th><th>Y</th><th>DELTA (Y−X)</th></tr></thead><tbody>${oppRows}</tbody></table>
+      <div class="seeddelta"><h3>DELTA PER SEED (Y − X, 3 OPPONENTS) — SEEDS 1–12</h3><div class="seedgrid">${seedRows}</div></div>
+      <div class="taskproof"><b>IDENTICAL-TASKS PROOF:</b> orders depend only on the seed — version-1 task-hash <b>${c.taskHashFirst}</b> · version-12 task-hash <b>${c.taskHashLast}</b> · same 30 orders in leg 1 and leg 2, seats swapped · X and Y faced byte-identical order lists in <b>${c.identicalDuels}/${c.duels} duels</b> (checked order-by-order in code).<br>⇅ Export / Import duel log JSON · hash verified · add your own bot on the <button class="btn" id="devOpen">Developer page →</button></div>
     </section>
     <section class="panel">
-      <h3>ORDERS CHANGED — ${c.changed.length.toLocaleString('en-US')} OF ${(c.duels * 60).toLocaleString('en-US')} (${c.duels} DUELS × 60) · CLICK ONE TO REPLAY IT</h3>
-      <p class="small" style="margin:2px 0 6px">Changed orders sampled across seeds & opponents — click to replay that exact order. Code: <b>L1#6</b> = leg 1 order 6 \u00b7 <b>s2</b> = size 2 \u00b7 <b>c9</b> = ceiling 9.</p>
+      <h3>ORDERS CHANGED — ${c.changed.length.toLocaleString('en-US')} OF ${(c.duels * 60).toLocaleString('en-US')} (${c.duels} DUELS × 60) · REPRESENTATIVE SAMPLE, CLICK ONE TO REPLAY IT</h3>
+      <div class="codelegend"><b>Code:</b> L2#6 = leg 2, order 6 · s2 = size 2 · c9 = ceiling 9 · <b>swing</b> = Y minus X signed profit on that one order — <b class="worse">red negative = Y worse than X on that order</b>, green = Y better. Sample covers both legs, all 3 opponents, seeds up to seed-12, and includes orders where Y lost ground.</div>
       ${changedRows || '<p class="small">No order changed between X and Y on these tasks.</p>'}
-      <div class="devstrip"><h2>ADD A BOT IN 30 SECONDS</h2>
-      <p class="small" style="margin:4px 0">One function · s = {size, ceiling, cost, capacity, ordersLeft} · paste it on the Developer page and it plays everywhere.</p>
-      <pre>${esc(EXAMPLE_BOT_CODE)}</pre>
-      <div class="exportline">⇅ Export / Import duel log JSON · hash verified <button class="btn" id="devOpen">Developer →</button></div></div>
+      <div class="changedsummary">All ${c.changed.length.toLocaleString('en-US')} changed orders: <b class="better">${c.better} swing toward Y</b> · <b class="worse">${c.worse} swing toward X (Y worse)</b> · leg 1: ${c.leg1Changed} changed · leg 2: ${c.leg2Changed} changed. No highlight reel — the red rows above are real losses of ground.</div>
     </section>
   </div>
-  <p class="foot"><b>What v2 changes:</b> TAKTIK raises its margin target at every scarcity level · UNDERCUT charges more for big orders · VAULTMARGIN enters thinner orders and bids to win · DICELOCK halves its pass rate 12%→6% (still never at cost) · CEILINGSNIPER widens its target window · HOARDGUARD spends a little capacity. Switch X or Y above — same opponents, same seeds, honest delta either way.</p>`;
+  <p class="foot"><b>What changes here: only X → Y.</b> ${sameBase && v2note[sameBase] ? esc(v2note[sameBase]) + ' ' : ''}The 3 opponents (${c.opponents.map((o) => esc(o.name)).join(', ')}) are the <b>identical v1 bots in both runs — they do not change</b>; no opponent v2 is used in this comparison, so every delta above comes from swapping X for Y on the same seeds and the same orders. Switch X or Y above — honest delta either way, including the seeds and orders where Y is worse.</p>`;
   document.getElementById('vx').onchange = (e) => { state.vx = e.target.value; render(); };
   document.getElementById('vy').onchange = (e) => { state.vy = e.target.value; render(); };
   document.getElementById('devOpen').onclick = () => { state.screen = 'developer'; render(); };
