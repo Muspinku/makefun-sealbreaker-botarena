@@ -165,7 +165,7 @@ function botCard(log, e, seat, totals) {
     <div class="bid">${side.bid === null ? 'pass' : side.bid + ' <small>pts</small>'}</div>
     <div>${chip}</div>
     ${capBar(capLeft, isA ? 'fullA' : 'fullB')}
-    <div class="stats"><span>Capacity left <b>${capLeft}/24</b></span><span>Running score <b>${score}</b></span></div>
+    <div class="stats"><span>Capacity left <b>${capLeft}/24</b></span><span class="scorelabel">Score so far — both legs,<br>thru leg ${e.leg} order ${e.index + 1} <b>${score}</b></span></div>
   </section>`;
 }
 function timeline(log, cur) {
@@ -265,8 +265,8 @@ function renderReplay() {
       <div class="why">${esc(why.headline)}</div>
       <div class="whydetail">${esc(why.detail)}</div>
       <p class="whydetail small2">Bids opened: <b>${esc(nameOf(e.seatA.bot))} (Seat A★) ${e.seatA.bid ?? 'pass'}</b> vs <b>${esc(nameOf(e.seatB.bot))} (Seat B) ${e.seatB.bid ?? 'pass'}</b> · reason: <b>${esc(e.reason)}</b><br>
-      Running score: <b>${esc(nameOf(log.botA))} ${totals.a} — ${totals.b} ${esc(nameOf(log.botB))}</b> · capacity left ${e.capAfter.capA} / ${e.capAfter.capB}<br>
-      Final: <b>${log.totals[log.botA]} — ${log.totals[log.botB]}</b> · ${finalLine(log)} · leg scores ${log.legs.map((l) => (l.seatA === log.botA ? l.scoreA : l.scoreB) + '–' + (l.seatA === log.botA ? l.scoreB : l.scoreA)).join(' then seats swapped ')}</p>
+      Score so far after this order (both legs): <b>${esc(nameOf(log.botA))} ${totals.a} — ${totals.b} ${esc(nameOf(log.botB))}</b> · capacity left ${e.capAfter.capA} / ${e.capAfter.capB}<br>
+      Final after all 60 orders: <b>${log.totals[log.botA]} — ${log.totals[log.botB]}</b> · ${finalLine(log)} · leg scores ${log.legs.map((l) => (l.seatA === log.botA ? l.scoreA : l.scoreB) + '–' + (l.seatA === log.botA ? l.scoreB : l.scoreA)).join(' then seats swapped ')}</p>
     </section>
     <section class="panel"><h3>SCRUB ALL 60 ORDERS — BOTH LEGS, SEATS SWAPPED</h3>${timeline(log, state.step)}
       <p class="small">Re-run this seed anywhere: the log and hash above must match exactly. That is the determinism proof.</p></section>
@@ -328,6 +328,12 @@ function renderLeaderboard() {
         <div class="simok"><b>3,600 duels · failures 0</b><span>sim-verify.mjs · ordered pairs × 120 seeds, run twice · tie/invalid/capacity covered</span></div>
       </div>
       <p class="small">Coherence check: every row W+D+L = 250 · PTS = 3W + D · total wins ${totW} = total losses ${totL}. Invalid bids: 0 for every bot.</p></section>
+  </div>
+  <div class="champstrip">
+    <div><span>CHAMPION</span><b>${esc(table[0].name)} · ${table[0].pts} pts</b><small>${table[0].w}W ${table[0].d}D ${table[0].l}L — capacity discipline beats volume</small></div>
+    <div><span>MARGIN OVER #2</span><b>+${table[0].pts - table[1].pts} league pts</b><small>${esc(table[1].name)} ${table[1].pts} pts · head-to-head ${matrix[table[0].id + '>' + table[1].id].w}-${matrix[table[0].id + '>' + table[1].id].d}-${matrix[table[0].id + '>' + table[1].id].l} over 50 duels</small></div>
+    <div><span>INVALID BIDS, WHOLE LEAGUE</span><b>0 / ${(duels * 60).toLocaleString('en-US')} orders</b><small>every bot bids valid or passes — the audit demo lives on Developer</small></div>
+    <div><span>RERUN IT YOURSELF</span><b>same seeds → same table</b><small>league-1…league-25, both seat orders, hash-checked replay per cell</small></div>
   </div>`;
   document.querySelectorAll('[data-pair]').forEach((b) => b.onclick = () => {
     const [a, bb] = b.dataset.pair.split('|');
@@ -446,6 +452,10 @@ function renderDeveloper() {
       <textarea id="botCode" aria-label="Your bot code" spellcheck="false" placeholder="(s) =&gt; s.capacity &gt;= s.size &amp;&amp; s.ceiling &gt; s.cost ? Math.min(s.ceiling, s.cost + 2) : null"></textarea>
       <p class="small">Accepted: a bid function <b>(s) =&gt; bid|null</b>, a factory <b>(seed, seat, leg) =&gt; (s) =&gt; …</b>, or <b>{ create: () =&gt; (s) =&gt; … }</b>.
       It must survive two test duels with <b>zero invalid bids</b> and be deterministic — otherwise it is rejected with the exact order that failed.</p>
+      <div class="verdicts" aria-label="Validation verdicts">
+        <div class="verdict okv"><b>✓ ACCEPTED</b><span>valid + deterministic in 2 test duels, 0 invalid bids → bot joins the Arena pickers</span></div>
+        <div class="verdict badv"><b>✕ REJECTED</b><span>bid at cost, over ceiling, over capacity, or non-deterministic → exact failing order named, bot never plays</span></div>
+      </div>
       <div id="devMsg" class="devmsg ${state.devOk ? 'devok' : ''}" role="status" aria-live="polite">${esc(state.devMsg)}</div>
     </section>
     <section class="panel"><h3>DUEL LOG — EXPORT / IMPORT JSON</h3>
@@ -453,6 +463,10 @@ function renderDeveloper() {
       <button class="btn" id="importBtn">Import + verify hash</button></div>
       <p class="small">${esc(nameOf(log.botA))} vs ${esc(nameOf(log.botB))} · seed ${esc(log.seed)} · hash ${esc(log.hash)}</p>
       <textarea id="logBox" aria-label="Duel log JSON" spellcheck="false" placeholder="Export fills this box. Paste a log here and Import: the hash is recomputed and a tampered log is rejected."></textarea>
+      <div class="verdicts" aria-label="Log import verdicts">
+        <div class="verdict okv"><b>✓ HASH MATCH — ACCEPTED</b><span>recomputed hash equals the log hash → replay opens on that exact duel</span></div>
+        <div class="verdict badv"><b>✕ HASH MISMATCH — REJECTED</b><span>one edited bid breaks the hash → nothing loads, current duel untouched</span></div>
+      </div>
       <h3 style="margin-top:10px">BOT IDENTITY CARDS — STRATEGY · RISK · SIGNATURE</h3>${botCards}
     </section>
   </div>
