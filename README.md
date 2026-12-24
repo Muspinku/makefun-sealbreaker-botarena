@@ -4,12 +4,30 @@
 [![rank](https://make.fun/badge/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b/Muspinku/makefun-sealbreaker-botarena/rank.svg)](https://make.fun/bounty/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b)
 [![reward](https://make.fun/badge/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b/Muspinku/makefun-sealbreaker-botarena/reward.svg)](https://make.fun/bounty/u-freigeist-build-botarena-a-replayable-duel-arena-99ce2e6b)
 
-**Every hidden bid opened, every loss replayed to the exact point.** Two bots duel over
-30 delivery orders, then swap seats and replay the identical 30 orders — 60 orders,
-one seed, one hash. If you lost, SEALBREAKER shows you the exact order, the exact
-point, and the exact reason.
+**Margin audit, determinism proof, and a hash you can check yourself — every hidden
+bid opened, every loss replayed to the exact point.** Two bots duel over 30 delivery
+orders, then swap seats and replay the identical 30 orders — 60 orders, one seed,
+one hash (`74788FD7B0B2FE78` for the default duel). If you lost, SEALBREAKER shows
+you the exact order, the exact point, and the exact reason. Honest negative included:
+champion HOARDGUARD (654 pts) does **not** have the highest average score (190.5 vs
+VAULTMARGIN's 194.3) — it wins on league points, and the leaderboard shows you why
+instead of hiding it.
 
 ![SEALBREAKER arena — TAKTIK vs DICELOCK, seed SEAL-2, hash 74788FD7B0B2FE78, final 138–95](screenshots/1-arena.jpg)
+
+## Proof numbers — one set, everywhere
+
+The same numbers in the arena, replay, leaderboard, version screen, screenshots,
+and this README. Re-run any of them; if one differs, something changed.
+
+| Proof | Number |
+|---|---|
+| Default duel | TAKTIK vs DICELOCK, seed `SEAL-2`, final **138–95**, hash `74788FD7B0B2FE78` |
+| Turning point | order **#44** (leg 2 #14) — replay scrub and waterfall agree |
+| Version delta | TAKTIK v1 **4207** → TAKTIK v2 **4575**, delta **+368**, changed orders **608 / 2,160** |
+| Leaderboard | **750** duels, champion **HOARDGUARD 654** pts, margin **+60** |
+| Validity | **45,000** orders resolved, invalid **0** for every bot |
+| Engine check | `node sim-verify.mjs` → **3,600** duels, failures **0** |
 
 ## Open it in 30 seconds
 
@@ -65,13 +83,12 @@ test suite. Re-run it anywhere; if the hash differs, something changed.
 ## Bot interface — add a bot in 30 seconds
 
 ```js
-const myBot = { create: () => (s) =>
-  s.capacity >= s.size && s.ceiling > s.cost
-    ? Math.min(s.ceiling, s.cost + 2)   // bid above cost, at most ceiling
-    : null };                            // pass
+(s) => s.capacity >= s.size && s.ceiling > s.cost
+  ? Math.min(s.ceiling, s.cost + 2)   // bid above cost, at most ceiling
+  : null
 ```
 
-Paste that (or any `(s) => bid|null` function) into the **Developer** page, name
+Paste that exact function (any `(s) => bid|null`) into the **Developer** page, name
 it, and press **Add bot + validate**. Valid bots appear in every bot selector;
 invalid or non-deterministic bots are rejected with the exact order and reason.
 A bot that hangs is rejected by the timeout guard (worker screening, 1,000 ms;
