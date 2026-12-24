@@ -1,7 +1,7 @@
+(function () {
+'use strict';
+const { runDuel, flatEvents, runningTotals, whyWonLost, marginAudit, START_CAPACITY, BOTS, botById, EXAMPLE_BOT_CODE, roundRobinLeaderboard, compareVersions, exportDuelLogJson, importDuelLogJson } = window.SEALBREAKER;
 // SEALBREAKER screens: arena live duel, replay, leaderboard, version comparison, developer.
-import { runDuel, flatEvents, runningTotals, whyWonLost, marginAudit, START_CAPACITY } from './duel-engine.js';
-import { BOTS, botById, EXAMPLE_BOT_CODE } from './bot-interface-and-bots.js';
-import { roundRobinLeaderboard, compareVersions, exportDuelLogJson, importDuelLogJson } from './leaderboard-version-log.js';
 
 const params = new URLSearchParams(location.hash.replace(/^#/, ''));
 const state = {
@@ -268,3 +268,4 @@ function render() {
   (({ arena: renderArena, replay: renderReplay, leaderboard: renderLeaderboard, version: renderVersion, developer: renderDeveloper })[state.screen] || renderArena)();
 }
 render();
+})();

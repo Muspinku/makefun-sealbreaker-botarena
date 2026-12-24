@@ -28,13 +28,9 @@ leaderboard and a bot version comparison.
 
 ## Open the app
 
-Serve the `game/` folder with any static HTTP server and open it in desktop
-Chrome (ES modules do not load from `file://`):
-
-```sh
-cd game && python3 -m http.server 8080
-# open http://localhost:8080
-```
+Open `game/index.html` directly — no server, no build step. The four
+classic scripts in `game/src/` load in order from `file://` in any desktop
+browser.
 
 Screens: **Arena live** (choose bots + seed, play/pause/step, both bids
 opened, winner + reason, capacity and running score), **Replay** (step any

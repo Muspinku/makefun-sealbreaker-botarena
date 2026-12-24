@@ -1,8 +1,9 @@
+(function () {
+'use strict';
+const { runDuel, hashDuelLog, flatEvents, BOTS, botById, botVersion } = window.SEALBREAKER;
 // Duel-log JSON export / import (hash-verified) + leaderboard + version comparison.
-import { runDuel, hashDuelLog, flatEvents } from './duel-engine.js';
-import { BOTS, botById, botVersion } from './bot-interface-and-bots.js';
-export function exportDuelLogJson(log) { return JSON.stringify(log, null, 2); }
-export function importDuelLogJson(text) {
+function exportDuelLogJson(log) { return JSON.stringify(log, null, 2); }
+function importDuelLogJson(text) {
   const log = JSON.parse(text);
   if (!log || log.app !== 'SEALBREAKER' || !Array.isArray(log.legs) || log.legs.length !== 2)
     throw new Error('Not a SEALBREAKER duel log (need app, seed, two legs).');
@@ -14,7 +15,7 @@ export function importDuelLogJson(text) {
   log.hash = recomputed;
   return log;
 }
-export function roundRobinLeaderboard(seedsPerPair = 20) {
+function roundRobinLeaderboard(seedsPerPair = 20) {
   const rows = new Map(BOTS.map((b) => [b.id, { id: b.id, name: b.name, character: b.character, w: 0, d: 0, l: 0, pts: 0, score: 0, matches: 0, ordersWon: 0, bids: 0, bidSum: 0, invalid: 0, passes: 0, capLeft: 0, legs: 0 }]));
   let duels = 0;
   for (let i = 0; i < BOTS.length; i++) for (let j = i + 1; j < BOTS.length; j++) {
@@ -40,7 +41,7 @@ export function roundRobinLeaderboard(seedsPerPair = 20) {
     .sort((a, b) => b.pts - a.pts || b.avgScore - a.avgScore);
   return { table, duels, seedsPerPair };
 }
-export function compareVersions(baseId, opponentIds, seeds) {
+function compareVersions(baseId, opponentIds, seeds) {
   const v1 = botVersion(baseId, 'v1'), v2 = botVersion(baseId, 'v2');
   const perOpponent = [], changedOrders = [];
   let totalV1 = 0, totalV2 = 0, w1 = 0, d1 = 0, l1 = 0, w2 = 0, d2 = 0, l2 = 0;
@@ -63,3 +64,6 @@ export function compareVersions(baseId, opponentIds, seeds) {
   }
   return { base: botById(baseId).name, v1Name: v1.name, v2Name: v2.name, perOpponent, totalV1, totalV2, delta: totalV2 - totalV1, recordV1: { w: w1, d: d1, l: l1 }, recordV2: { w: w2, d: d2, l: l2 }, changedOrders, seeds: seeds.map(String) };
 }
+
+window.SEALBREAKER = Object.assign(window.SEALBREAKER || {}, { exportDuelLogJson, importDuelLogJson, roundRobinLeaderboard, compareVersions });
+})();

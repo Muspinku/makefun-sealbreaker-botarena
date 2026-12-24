@@ -1,7 +1,13 @@
 // Sim verification: determinism + duel rules over thousands of duels. Run: node sim-verify.mjs
-import { runDuel, resolveOrder, generateOrders, flatEvents, marginAudit, START_CAPACITY } from './game/src/duel-engine.js';
-import { BOTS, botById, EXAMPLE_BOT_CODE } from './game/src/bot-interface-and-bots.js';
-import { roundRobinLeaderboard, compareVersions, exportDuelLogJson, importDuelLogJson } from './game/src/leaderboard-version-log.js';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+// game/src/*.js are classic scripts (file://-safe): load them in order into the SEALBREAKER namespace.
+globalThis.window = globalThis;
+for (const f of ['duel-engine', 'bot-interface-and-bots', 'leaderboard-version-log'])
+  vm.runInThisContext(readFileSync(new URL(`./game/src/${f}.js`, import.meta.url), 'utf8'), { filename: f + '.js' });
+const { runDuel, resolveOrder, generateOrders, flatEvents, marginAudit, START_CAPACITY,
+  BOTS, botById, EXAMPLE_BOT_CODE, roundRobinLeaderboard, compareVersions,
+  exportDuelLogJson, importDuelLogJson } = window.SEALBREAKER;
 
 let checks = 0, failures = 0;
 const ok = (cond, msg) => { checks++; if (!cond) { failures++; console.log('FAIL', msg); } };
